@@ -1,14 +1,14 @@
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 
 import { Palette } from '@/constants/theme';
 import { ensureAuthenticatedUser } from '@/lib/firebase';
 
-const CustomDarkTheme = {
-  ...DarkTheme,
+const CustomLifestyleTheme = {
+  ...DefaultTheme,
   colors: {
-    ...DarkTheme.colors,
+    ...DefaultTheme.colors,
     background: Palette.bgPrimary,
     card: Palette.bgSecondary,
     text: Palette.textPrimary,
@@ -24,8 +24,8 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <ThemeProvider value={CustomDarkTheme}>
-      <StatusBar style="light" />
+    <ThemeProvider value={CustomLifestyleTheme}>
+      <StatusBar style="dark" />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -36,6 +36,10 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="timer" options={{ headerShown: false }} />
         <Stack.Screen name="track" options={{ headerShown: false }} />
+        <Stack.Screen name="nearby" options={{ headerShown: false }} />
+        <Stack.Screen name="journey" options={{ headerShown: false }} />
+        <Stack.Screen name="fake-call" options={{ headerShown: false }} />
+        <Stack.Screen name="history" options={{ headerShown: false }} />
       </Stack>
     </ThemeProvider>
   );

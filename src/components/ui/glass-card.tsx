@@ -37,20 +37,20 @@ const styles = StyleSheet.create({
     borderColor: Palette.borderSubtle,
   },
   elevated: {
-    backgroundColor: Palette.bgElevated,
+    backgroundColor: Palette.bgSurface,
     borderColor: Palette.borderGlass,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowColor: '#191C21',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    elevation: 3,
   },
   active: {
-    backgroundColor: 'rgba(212, 255, 58, 0.05)',
+    backgroundColor: 'rgba(5, 150, 105, 0.06)',
     borderColor: Palette.borderHighlight,
   },
   danger: {
-    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+    backgroundColor: 'rgba(225, 29, 72, 0.06)',
     borderColor: Palette.borderCoral,
   },
 });

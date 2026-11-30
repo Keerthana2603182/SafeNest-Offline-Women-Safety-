@@ -68,7 +68,7 @@ export function TacticalButton({
       {...rest}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'primary' ? '#0A0C10' : Palette.textPrimary} size="small" />
+        <ActivityIndicator color={variant === 'primary' || variant === 'coral' ? '#FFFFFF' : Palette.textPrimary} size="small" />
       ) : (
         <>
           {icon}
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   textPrimary: {
-    color: '#0A0C10',
+    color: '#FFFFFF',
   },
   textSecondary: {
     color: Palette.textPrimary,

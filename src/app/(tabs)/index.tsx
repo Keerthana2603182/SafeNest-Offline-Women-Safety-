@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  Clipboard,
   Linking,
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -323,8 +323,7 @@ export default function HomeScreen() {
   function copyTrackingLink() {
     if (sosShareId) {
       const url = 'https://safenest-98008.firebaseapp.com/track?id=' + sosShareId;
-      Clipboard.setString(url);
-      Alert.alert('Link Copied', 'Live satellite tracking URL copied to clipboard.');
+      void Share.share({ message: 'SafeNest Live Tracking: ' + url, url });
     }
   }
 
@@ -544,6 +543,45 @@ export default function HomeScreen() {
           </GlassCard>
         </View>
 
+        {/* Second Sentinels Row: Journey Mode & Fake Call */}
+        <View style={styles.deckRow}>
+          {/* Journey Mode Widget */}
+          <GlassCard style={styles.deckWidget}>
+            <TouchableOpacity onPress={() => router.push('/journey')} activeOpacity={0.85}>
+              <View style={styles.widgetTop}>
+                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentTealSoft }]}>
+                  <Ionicons name="car" size={18} color={Palette.accentTeal} />
+                </View>
+                <StatusBadge label="SENTINEL" variant="teal" />
+              </View>
+              <Text style={styles.widgetTitle}>Journey Mode</Text>
+              <Text style={styles.widgetDesc}>Cab plate verification & safe arrival</Text>
+              <View style={styles.widgetFooter}>
+                <Text style={styles.widgetActionText}>Start Trip</Text>
+                <Ionicons name="arrow-forward" size={14} color={Palette.accentTeal} />
+              </View>
+            </TouchableOpacity>
+          </GlassCard>
+
+          {/* Fake Call Widget */}
+          <GlassCard style={styles.deckWidget}>
+            <TouchableOpacity onPress={() => router.push('/fake-call')} activeOpacity={0.85}>
+              <View style={styles.widgetTop}>
+                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentLimeSoft }]}>
+                  <Ionicons name="call" size={18} color={Palette.accentLime} />
+                </View>
+                <StatusBadge label="ESCAPE" variant="lime" />
+              </View>
+              <Text style={styles.widgetTitle}>Fake Call</Text>
+              <Text style={styles.widgetDesc}>Instant simulated incoming escape call</Text>
+              <View style={styles.widgetFooter}>
+                <Text style={[styles.widgetActionText, { color: Palette.accentLime }]}>Schedule</Text>
+                <Ionicons name="arrow-forward" size={14} color={Palette.accentLime} />
+              </View>
+            </TouchableOpacity>
+          </GlassCard>
+        </View>
+
         {/* Command Matrix Grid */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionHeading}>SECURITY SERVICES</Text>
@@ -579,20 +617,40 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </GlassCard>
 
-          {/* Emergency Directory Full Width */}
+          {/* Incident History & Quick Status Full Width */}
           <GlassCard style={[styles.matrixCard, styles.matrixCardFull]}>
             <TouchableOpacity
-              onPress={() => setEmergencyModalVisible(true)}
+              onPress={() => router.push('/history')}
+              activeOpacity={0.85}
+              style={styles.hotlinesRow}
+            >
+              <View style={styles.hotlineLeft}>
+                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentLimeSoft }]}>
+                  <Ionicons name="shield-checkmark" size={20} color={Palette.accentLime} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.matrixTitle}>Quick Status & Privacy Vault</Text>
+                  <Text style={styles.matrixSubtitle}>1-tap safe arrival broadcast & active telemetry audit log</Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Palette.textSecondary} />
+            </TouchableOpacity>
+          </GlassCard>
+
+          {/* Nearby Emergency Services Full Width */}
+          <GlassCard style={[styles.matrixCard, styles.matrixCardFull]}>
+            <TouchableOpacity
+              onPress={() => router.push('/nearby')}
               activeOpacity={0.85}
               style={styles.hotlinesRow}
             >
               <View style={styles.hotlineLeft}>
                 <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentCoralSoft }]}>
-                  <Ionicons name="flash" size={20} color={Palette.accentCoral} />
+                  <Ionicons name="location" size={20} color={Palette.accentCoral} />
                 </View>
-                <View>
-                  <Text style={styles.matrixTitle}>Direct Emergency Hotlines</Text>
-                  <Text style={styles.matrixSubtitle}>1-touch direct dial to 112, Police (100), Ambulance (108)</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.matrixTitle}>Nearby Emergency Services</Text>
+                  <Text style={styles.matrixSubtitle}>Live GPS map & distance to closest police stations & hospitals</Text>
                 </View>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Palette.textSecondary} />

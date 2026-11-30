@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  Clipboard,
   Linking,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -282,8 +282,7 @@ export default function LocationScreen() {
       return;
     }
     const text = `Lat: ${position.latitude.toFixed(6)}, Long: ${position.longitude.toFixed(6)} (±${Math.round(position.accuracy || 10)}m)`;
-    Clipboard.setString(text);
-    Alert.alert('Copied', 'GPS telemetry coordinates copied to clipboard.');
+    void Share.share({ message: text });
   }
 
   async function shareLocation() {
@@ -319,30 +318,31 @@ export default function LocationScreen() {
     <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       {/* Navigation & Telemetry Header */}
       <View style={styles.topNav}>
-        <TouchableOpacity
-          style={styles.backBtn}
-          onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace('/');
-            }
-          }}
-          accessible={true}
-          accessibilityRole="button"
-          accessibilityLabel="Back to dashboard"
-        >
-          <Ionicons name="arrow-back" size={16} color={Palette.textPrimary} />
-          <Text style={styles.backBtnText}>Dashboard</Text>
-        </TouchableOpacity>
+        <View style={styles.brandRow}>
+          {router.canGoBack() && (
+            <TouchableOpacity
+              style={styles.backBtn}
+              onPress={() => router.back()}
+              accessible={true}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
+            </TouchableOpacity>
+          )}
+          <View style={styles.brandOrb}>
+            <Ionicons name="navigate" size={14} color={Palette.accentTeal} />
+          </View>
+          <Text style={styles.brandTitle}>LIVE GNSS</Text>
+        </View>
 
         <View style={styles.statusPillsRow}>
           <StatusBadge
-            label={isOnline ? 'CLOUD LINK' : 'LOCAL CACHE'}
+            label={isOnline ? 'CLOUD LINK' : 'OFFLINE'}
             variant={isOnline ? 'teal' : 'warning'}
           />
           <StatusBadge
-            label={tracking ? 'GPS ACTIVE' : 'STANDBY'}
+            label={tracking ? 'TRACKING' : 'STANDBY'}
             variant={tracking ? 'lime' : 'neutral'}
             pulse={tracking}
           />
@@ -570,21 +570,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: Spacing.four,
   },
-  backBtn: {
+  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: Radius.md,
+    gap: 8,
+  },
+  brandOrb: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Palette.accentTealSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandTitle: {
+    color: Palette.textPrimary,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  backBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: Palette.bgElevated,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
-  },
-  backBtnText: {
-    color: Palette.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusPillsRow: {
     flexDirection: 'row',

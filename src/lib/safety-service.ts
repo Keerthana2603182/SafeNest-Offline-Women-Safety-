@@ -41,8 +41,108 @@ export type TrustedContact = {
   phone: string;
 };
 
+export type JourneySession = {
+  id: string;
+  shareId: string;
+  journeyName: string;
+  pickup: string;
+  destination: string;
+  expectedDurationMinutes: number;
+  driverName?: string;
+  vehiclePlate?: string;
+  vehicleModel?: string;
+  rideReference?: string;
+  notes?: string;
+  startedAt: number;
+  arrivedSafely?: boolean;
+  status: 'active' | 'completed' | 'cancelled';
+};
+
 const ACTIVE_SHARE_KEY = 'safenest_active_share_id';
 const PERSISTENT_TIMER_KEY = 'safenest_persistent_timer';
+const ACTIVE_JOURNEY_KEY = 'safenest_active_journey';
+const OFFLINE_QUEUE_KEY = 'safenest_offline_queue';
+
+export type QueuedLocationUpdate = {
+  shareId: string;
+  coords: {
+    latitude: number;
+    longitude: number;
+    accuracy: number | null;
+    speed?: number | null;
+    heading?: number | null;
+    altitude?: number | null;
+  };
+  timestamp: number;
+};
+
+/**
+ * Enqueue pending location update when device is offline
+ */
+export async function enqueueOfflineLocation(
+  shareId: string,
+  coords: {
+    latitude: number;
+    longitude: number;
+    accuracy: number | null;
+    speed?: number | null;
+    heading?: number | null;
+    altitude?: number | null;
+  }
+): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_QUEUE_KEY);
+    const queue: QueuedLocationUpdate[] = raw ? (JSON.parse(raw) as QueuedLocationUpdate[]) : [];
+    // Keep last 30 updates maximum to avoid memory bloat
+    queue.push({ shareId, coords, timestamp: Date.now() });
+    if (queue.length > 30) {
+      queue.shift();
+    }
+    await AsyncStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+  } catch {
+    // Quiet
+  }
+}
+
+/**
+ * Sync and drain all offline pending location updates to Firebase upon internet reconnection
+ */
+export async function syncOfflineQueue(): Promise<number> {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_QUEUE_KEY);
+    if (!raw) return 0;
+    const queue: QueuedLocationUpdate[] = JSON.parse(raw) as QueuedLocationUpdate[];
+    if (queue.length === 0) return 0;
+
+    let syncedCount = 0;
+    for (const item of queue) {
+      try {
+        const sessionRef = ref(database, `live_locations/${item.shareId}`);
+        await update(sessionRef, {
+          latitude: item.coords.latitude,
+          longitude: item.coords.longitude,
+          accuracy: item.coords.accuracy,
+          speed: item.coords.speed ?? null,
+          heading: item.coords.heading ?? null,
+          altitude: item.coords.altitude ?? null,
+          updatedAt: item.timestamp,
+        });
+        syncedCount += 1;
+      } catch {
+        // Stop if still offline
+        break;
+      }
+    }
+
+    if (syncedCount > 0) {
+      const remaining = queue.slice(syncedCount);
+      await AsyncStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+    }
+    return syncedCount;
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * Monitor real-time online/offline status using Firebase .info/connected
@@ -54,6 +154,9 @@ export function subscribeToConnectionStatus(
     const connectedRef = ref(database, '.info/connected');
     const unsubscribe = onValue(connectedRef, (snapshot) => {
       const isOnline = Boolean(snapshot.val());
+      if (isOnline) {
+        void syncOfflineQueue();
+      }
       callback(isOnline);
     });
     return unsubscribe;
@@ -176,7 +279,8 @@ export async function updateLiveLocation(
       updatedAt: Date.now(),
     });
   } catch {
-    // Offline resilience: silent fallback
+    // Offline resilience: enqueue for reconnection sync
+    await enqueueOfflineLocation(shareId, coords);
   }
 }
 
@@ -333,5 +437,84 @@ export async function clearPersistentTimer(): Promise<void> {
     }
   } catch {
     // Handled
+  }
+}
+
+/**
+ * Save active Journey Mode session
+ */
+export async function saveActiveJourney(journey: JourneySession): Promise<void> {
+  try {
+    await AsyncStorage.setItem(ACTIVE_JOURNEY_KEY, JSON.stringify(journey));
+    const user = auth.currentUser;
+    if (user) {
+      const journeyRef = ref(database, `users/${user.uid}/journeys/${journey.id}`);
+      await set(journeyRef, journey);
+    }
+  } catch {
+    // Handled
+  }
+}
+
+/**
+ * Get currently active Journey Mode session if any
+ */
+export async function getActiveJourney(): Promise<JourneySession | null> {
+  try {
+    const raw = await AsyncStorage.getItem(ACTIVE_JOURNEY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as JourneySession;
+      if (parsed.status === 'active') {
+        return parsed;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mark safe arrival in active journey (keeps live location streaming active until manually stopped)
+ */
+export async function markJourneyArrival(journeyId: string): Promise<void> {
+  try {
+    const current = await getActiveJourney();
+    if (current && current.id === journeyId) {
+      const updated: JourneySession = { ...current, arrivedSafely: true };
+      await AsyncStorage.setItem(ACTIVE_JOURNEY_KEY, JSON.stringify(updated));
+      const user = auth.currentUser;
+      if (user) {
+        const journeyRef = ref(database, `users/${user.uid}/journeys/${journeyId}`);
+        await update(journeyRef, { arrivedSafely: true });
+      }
+    }
+  } catch {
+    // Handled
+  }
+}
+
+/**
+ * End journey and stop live location sharing
+ */
+export async function endJourney(journeyId: string): Promise<void> {
+  try {
+    const current = await getActiveJourney();
+    if (current) {
+      if (current.shareId) {
+        await stopLiveSharing(current.shareId, 'resolved');
+      }
+      const finished: JourneySession = { ...current, status: 'completed' };
+      await AsyncStorage.setItem(ACTIVE_JOURNEY_KEY, JSON.stringify(finished));
+      const user = auth.currentUser;
+      if (user) {
+        const journeyRef = ref(database, `users/${user.uid}/journeys/${journeyId}`);
+        await update(journeyRef, { status: 'completed' });
+      }
+    }
+  } catch {
+    // Handled
+  } finally {
+    await AsyncStorage.removeItem(ACTIVE_JOURNEY_KEY);
   }
 }

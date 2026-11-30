@@ -197,21 +197,22 @@ export default function ExploreScreen() {
     >
       {/* Top Header */}
       <View style={styles.headerRow}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace('/');
-            }
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Back to Command Center"
-        >
-          <Ionicons name="arrow-back" size={16} color={Palette.accentLime} />
-          <Text style={styles.backText}>COMMAND</Text>
-        </TouchableOpacity>
+        <View style={styles.brandRow}>
+          {router.canGoBack() && (
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => router.back()}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
+            </TouchableOpacity>
+          )}
+          <View style={styles.brandOrb}>
+            <Ionicons name="book" size={14} color={Palette.accentLime} />
+          </View>
+          <Text style={styles.brandTitle}>FIELD PROTOCOLS</Text>
+        </View>
 
         <StatusBadge label="OFFLINE CACHED" variant="lime" pulse />
       </View>
@@ -418,6 +419,14 @@ export default function ExploreScreen() {
             <Text style={styles.hotlineDesc}>Domestic Distress</Text>
           </TouchableOpacity>
         </View>
+
+        <TacticalButton
+          label="Map Nearby Stations & Hospitals"
+          variant="secondary"
+          icon={<Ionicons name="location" size={15} color={Palette.accentLime} />}
+          onPress={() => router.push('/nearby')}
+          style={{ marginTop: 12, minHeight: 44 }}
+        />
       </GlassCard>
 
       {/* Footer Info */}
@@ -446,22 +455,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: Spacing.four,
   },
-  backButton: {
+  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: Radius.full,
-    backgroundColor: Palette.bgCard,
+    gap: 8,
+  },
+  brandOrb: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Palette.accentLimeSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 58, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandTitle: {
+    color: Palette.textPrimary,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  backButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Palette.bgElevated,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
-  },
-  backText: {
-    color: Palette.accentLime,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleSection: {
     marginBottom: Spacing.four,

@@ -1,56 +1,58 @@
 /**
- * SafeNest Design System
- * Deep Graphite, Soft Ivory, Muted Silver, Electric Lime & Icy Teal
- * Coral exclusively for Emergency / SOS
+ * SafeNest Design System — Pinterest-Inspired Futuristic Lifestyle Aesthetic
+ * Warm Ivory & Soft Cream Base, Charcoal & Graphite Typography,
+ * Muted Mint, Subtle Teal & Silver Accents,
+ * Coral / Red reserved exclusively for Emergency SOS actions.
  */
 
 import '@/global.css';
 import { Platform } from 'react-native';
 
 export const Palette = {
-  // Deep Graphite & Charcoal Base
-  bgPrimary: '#0A0C10',
-  bgSecondary: '#12151D',
-  bgSurface: '#181C26',
-  bgElevated: '#212735',
-  bgCard: 'rgba(24, 28, 38, 0.88)',
-  bgGlass: 'rgba(18, 21, 29, 0.78)',
-  bgGlassLight: 'rgba(255, 255, 255, 0.04)',
+  // Warm Ivory & Soft Cream Canvas
+  bgPrimary: '#FBF9F5',
+  bgSecondary: '#F3EFE8',
+  bgSurface: '#FFFFFF',
+  bgElevated: '#EDE8DF',
+  bgCard: 'rgba(255, 255, 255, 0.94)',
+  bgGlass: 'rgba(251, 249, 245, 0.88)',
+  bgGlassLight: 'rgba(255, 255, 255, 0.65)',
 
-  // Soft Ivory & Warm Off-White
-  textPrimary: '#F6F6F4',
-  textSecondary: '#A2A7B5',
-  textMuted: '#646A7B',
+  // Charcoal & Graphite Typography
+  textPrimary: '#191C21',
+  textSecondary: '#4B5162',
+  textMuted: '#848C9E',
+  textInverse: '#FAF8F5',
 
-  // Electric Lime (Tactical / Futuristic Accent)
-  accentLime: '#D4FF3A',
-  accentLimeDark: '#A3CA1A',
-  accentLimeSoft: 'rgba(212, 255, 58, 0.12)',
-  accentLimeGlow: 'rgba(212, 255, 58, 0.28)',
+  // Muted Mint (Safe / Ready / Active Sentinels)
+  accentLime: '#059669', // Muted Mint / Emerald
+  accentLimeDark: '#047857',
+  accentLimeSoft: 'rgba(5, 150, 105, 0.10)',
+  accentLimeGlow: 'rgba(5, 150, 105, 0.22)',
 
-  // Icy Teal (Live Satellite / Telemetry Pulse)
-  accentTeal: '#00F2FE',
-  accentTealDark: '#4EECD4',
-  accentTealSoft: 'rgba(0, 242, 254, 0.12)',
-  accentTealGlow: 'rgba(78, 236, 212, 0.25)',
+  // Subtle Teal (Live Telemetry & GPS Satellites)
+  accentTeal: '#0D9488',
+  accentTealDark: '#0F766E',
+  accentTealSoft: 'rgba(13, 148, 136, 0.10)',
+  accentTealGlow: 'rgba(13, 148, 136, 0.22)',
 
-  // Coral / Red (Emergency SOS Exclusively)
-  accentCoral: '#FF3B30',
-  accentCoralDark: '#D62828',
-  accentCoralSoft: 'rgba(255, 59, 48, 0.16)',
-  accentCoralGlow: 'rgba(255, 59, 48, 0.45)',
+  // Coral / Red (Exclusively for Emergency SOS)
+  accentCoral: '#E11D48',
+  accentCoralDark: '#BE123C',
+  accentCoralSoft: 'rgba(225, 29, 72, 0.10)',
+  accentCoralGlow: 'rgba(225, 29, 72, 0.35)',
 
-  // Borders & Micro-Details
-  borderSubtle: 'rgba(255, 255, 255, 0.07)',
-  borderGlass: 'rgba(255, 255, 255, 0.13)',
-  borderHighlight: 'rgba(212, 255, 58, 0.35)',
-  borderCoral: 'rgba(255, 59, 48, 0.40)',
+  // Muted Silver & Subtle Borders
+  borderSubtle: 'rgba(25, 28, 33, 0.08)',
+  borderGlass: 'rgba(25, 28, 33, 0.14)',
+  borderHighlight: 'rgba(5, 150, 105, 0.30)',
+  borderCoral: 'rgba(225, 29, 72, 0.35)',
 
   // Status Indicators
-  online: '#4EECD4',
-  offline: '#EAB308',
-  error: '#FF3B30',
-  success: '#4ADE80',
+  online: '#059669',
+  offline: '#D97706',
+  error: '#E11D48',
+  success: '#059669',
 };
 
 export const Colors = {
@@ -104,26 +106,26 @@ export const Spacing = {
 } as const;
 
 export const Radius = {
-  sm: 8,
-  md: 14,
-  lg: 20,
-  xl: 28,
+  sm: 10,
+  md: 16,
+  lg: 24,
+  xl: 32,
   full: 9999,
 } as const;
 
 export const DarkMapStyle = [
-  { elementType: 'geometry', stylers: [{ color: '#0F1219' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#0A0C10' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#A2A7B5' }] },
-  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#D4FF3A' }] },
-  { featureType: 'poi', elementType: 'labels.text.fill', stylers: [{ color: '#4EECD4' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#141822' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#1D2230' }] },
-  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#12151D' }] },
-  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#7E8597' }] },
-  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#262D3E' }] },
-  { featureType: 'transit', elementType: 'geometry', stylers: [{ color: '#161B26' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#07090D' }] },
+  { elementType: 'geometry', stylers: [{ color: '#F3EFE8' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#FBF9F5' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#4B5162' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#191C21' }] },
+  { featureType: 'poi', elementType: 'labels.text.fill', stylers: [{ color: '#0D9488' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#E3EDE6' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#E4DFD5' }] },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#666F80' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#FFE6A5' }] },
+  { featureType: 'transit', elementType: 'geometry', stylers: [{ color: '#E8E3DA' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#C8E4E9' }] },
 ];
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;

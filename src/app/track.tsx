@@ -16,7 +16,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { DarkMapStyle, Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { TacticalButton } from '@/components/ui/tactical-button';
 import { LiveShareSession, subscribeToLiveLocation } from '@/lib/safety-service';
 
 // Safe platform-aware map loading
@@ -45,12 +44,11 @@ export default function LiveTrackingViewerScreen() {
   const [session, setSession] = useState<LiveShareSession | null>(null);
   const [loading, setLoading] = useState(Boolean(initialId));
   const [secondsAgo, setSecondsAgo] = useState(0);
+  const [inputFocused, setInputFocused] = useState(false);
 
   useEffect(() => {
     const id = activeShareId.trim();
-    if (!id) {
-      return;
-    }
+    if (!id) return;
 
     const unsubscribe = subscribeToLiveLocation(id, (data) => {
       setSession(data);
@@ -58,9 +56,7 @@ export default function LiveTrackingViewerScreen() {
       setSecondsAgo(0);
     });
 
-    return () => {
-      unsubscribe();
-    };
+    return () => { unsubscribe(); };
   }, [activeShareId]);
 
   // Seconds ago ticker
@@ -109,10 +105,18 @@ export default function LiveTrackingViewerScreen() {
     }
   }
 
+  const isSOS = session?.status === 'sos';
+  const isActive = session?.status === 'active';
+  const isRevoked = session?.status === 'revoked';
+
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {/* Top Nav */}
-      <View style={styles.topNav}>
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* ── Header Bar ── */}
+      <View style={styles.headerBar}>
         <TouchableOpacity
           style={styles.backBtn}
           onPress={() => {
@@ -122,127 +126,150 @@ export default function LiveTrackingViewerScreen() {
               router.replace('/');
             }
           }}
-          accessible={true}
+          accessible
           accessibilityRole="button"
-          accessibilityLabel="Back to previous screen"
+          accessibilityLabel="Go back"
         >
-          <Ionicons name="arrow-back" size={16} color={Palette.textPrimary} />
-          <Text style={styles.backBtnText}>Back</Text>
+          <Ionicons name="chevron-back" size={18} color={Palette.textPrimary} />
         </TouchableOpacity>
+
+        <View style={styles.brandPill}>
+          <View style={styles.brandDot} />
+          <Text style={styles.brandText}>SAFENEST</Text>
+        </View>
 
         <StatusBadge
           label={
-            session?.status === 'sos'
-              ? 'EMERGENCY SOS'
-              : session?.status === 'active'
-              ? 'STREAM LIVE'
-              : session?.status === 'revoked'
-              ? 'STREAM REVOKED'
-              : 'PORTAL READY'
+            isSOS ? 'SOS' :
+            isActive ? 'LIVE' :
+            isRevoked ? 'REVOKED' :
+            'READY'
           }
-          variant={session?.status === 'sos' ? 'coral' : session?.status === 'active' ? 'teal' : 'neutral'}
-          pulse={session?.status === 'sos' || session?.status === 'active'}
+          variant={isSOS ? 'coral' : isActive ? 'teal' : 'neutral'}
+          pulse={isSOS || isActive}
         />
       </View>
 
-      {/* Editorial Header */}
-      <View style={styles.editorialHeader}>
-        <Text style={styles.kicker}>TELEMETRY STREAM PORTAL</Text>
-        <Text style={styles.heading}>Live Contact Tracker.</Text>
-        <Text style={styles.subheading}>
-          Real-time GPS tracker for emergency safe circles. Coordinates update live across all devices with zero app install required.
+      {/* ── Hero Header ── */}
+      <View style={styles.heroSection}>
+        <View style={styles.heroIconWrap}>
+          <Ionicons name="radio-outline" size={28} color={Palette.accentTeal} />
+        </View>
+        <Text style={styles.heroKicker}>TELEMETRY STREAM PORTAL</Text>
+        <Text style={styles.heroTitle}>Live{'\n'}Contact{'\n'}Tracker.</Text>
+        <Text style={styles.heroSubtitle}>
+          Real-time GPS monitoring for emergency safe circles. Coordinates stream live across all devices.
         </Text>
       </View>
 
-      {/* Track ID Search Bar */}
-      <GlassCard style={styles.searchCard}>
-        <Text style={styles.searchLabel}>SAFENEST TRACKING SESSION ID</Text>
-        <View style={styles.searchRow}>
+      {/* ── Divider ── */}
+      <View style={styles.divider} />
+
+      {/* ── Session ID Input Card ── */}
+      <View style={styles.inputSection}>
+        <Text style={styles.inputSectionLabel}>TRACKING SESSION ID</Text>
+        <View style={[styles.inputRow, inputFocused && styles.inputRowFocused]}>
+          <Ionicons name="key-outline" size={16} color={inputFocused ? Palette.accentTeal : Palette.textMuted} style={styles.inputIcon} />
           <TextInput
-            style={styles.searchInput}
+            style={styles.textInput}
             placeholder="e.g. sn_a1b2c3d4"
             placeholderTextColor={Palette.textMuted}
             value={shareIdInput}
             onChangeText={setShareIdInput}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={handleSearch}
           />
-          <TacticalButton
-            label="Connect"
-            variant="primary"
-            icon={<Ionicons name="navigate" size={16} color="#0A0C10" />}
-            onPress={handleSearch}
-            style={styles.searchBtn}
-          />
+          {shareIdInput.length > 0 && (
+            <TouchableOpacity onPress={() => setShareIdInput('')} style={styles.clearBtn}>
+              <Ionicons name="close-circle" size={16} color={Palette.textMuted} />
+            </TouchableOpacity>
+          )}
         </View>
-      </GlassCard>
+        <TouchableOpacity style={styles.connectBtn} onPress={handleSearch} activeOpacity={0.82}>
+          <Ionicons name="navigate" size={16} color="#0A0C10" />
+          <Text style={styles.connectBtnText}>Connect to Stream</Text>
+        </TouchableOpacity>
+      </View>
 
-      {/* Main Content Area */}
+      {/* ── Main Content Area ── */}
+
       {loading ? (
-        <GlassCard style={styles.statusBox}>
-          <Ionicons name="sync" size={24} color={Palette.accentTeal} />
-          <Text style={styles.statusBoxText}>Connecting to satellite live stream…</Text>
-        </GlassCard>
-      ) : session?.status === 'revoked' ? (
-        <GlassCard variant="danger" style={styles.revokedCard}>
-          <View style={styles.revokedHeader}>
-            <View style={styles.revokedIconOrb}>
-              <Ionicons name="lock-closed" size={22} color={Palette.accentCoral} />
-            </View>
-            <View>
-              <Text style={styles.revokedTitle}>Session Access Revoked</Text>
-              <Text style={styles.revokedSub}>{session.userName} has ended location sharing.</Text>
-            </View>
+        /* Loading State */
+        <GlassCard style={styles.loadingCard}>
+          <View style={styles.loadingOrb}>
+            <Ionicons name="sync" size={28} color={Palette.accentTeal} />
           </View>
-
-          <View style={styles.revokedDetails}>
-            <Text style={styles.revokedDetailText}>• Real-time GPS stream broadcast has been terminated.</Text>
-            <Text style={styles.revokedDetailText}>• Coordinate telemetry was purged for privacy security.</Text>
-            <Text style={styles.revokedDetailText}>• Session ended: {new Date(session.updatedAt).toLocaleTimeString()}</Text>
+          <Text style={styles.loadingTitle}>Connecting to Stream</Text>
+          <Text style={styles.loadingDesc}>Establishing satellite link to live telemetry feed…</Text>
+          <View style={styles.loadingPulseRow}>
+            {[0, 1, 2].map((i) => (
+              <View key={i} style={[styles.loadingPulseDot, { opacity: 0.3 + i * 0.3 }]} />
+            ))}
           </View>
-
-          <TacticalButton
-            label="Return to Safety Dashboard"
-            variant="secondary"
-            onPress={() => router.replace('/')}
-            style={styles.returnBtn}
-          />
         </GlassCard>
-      ) : session ? (
-        <View style={styles.activeSessionSection}>
-          {/* Status Alert Banner */}
-          <GlassCard
-            variant={session.status === 'sos' ? 'danger' : 'active'}
-            style={styles.statusBanner}
-          >
-            <View style={styles.bannerTop}>
-              <View style={styles.bannerTitleRow}>
-                <View
-                  style={[
-                    styles.statusDot,
-                    { backgroundColor: session.status === 'sos' ? Palette.accentCoral : Palette.accentTeal },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.bannerTitle,
-                    { color: session.status === 'sos' ? Palette.accentCoral : Palette.accentTeal },
-                  ]}
-                >
-                  {session.status === 'sos' ? '🚨 EMERGENCY SOS ACTIVE' : '🟢 SATELLITE STREAMING'}
-                </Text>
-              </View>
-              <Text style={styles.bannerTicker}>
-                {secondsAgo === 0 ? 'Ping: just now' : `Ping: ${secondsAgo}s ago`}
+
+      ) : isRevoked ? (
+        /* Revoked State */
+        <View style={styles.revokedContainer}>
+          <View style={styles.revokedIconWrap}>
+            <Ionicons name="lock-closed" size={32} color={Palette.accentCoral} />
+          </View>
+          <Text style={styles.revokedHeadline}>Session Terminated</Text>
+          <Text style={styles.revokedUser}>{session?.userName} ended location sharing</Text>
+
+          <View style={styles.revokedInfoBox}>
+            <View style={styles.revokedInfoRow}>
+              <Ionicons name="wifi-outline" size={14} color={Palette.textMuted} />
+              <Text style={styles.revokedInfoText}>GPS stream broadcast terminated</Text>
+            </View>
+            <View style={styles.revokedInfoRow}>
+              <Ionicons name="shield-outline" size={14} color={Palette.textMuted} />
+              <Text style={styles.revokedInfoText}>Coordinate data purged for privacy</Text>
+            </View>
+            <View style={styles.revokedInfoRow}>
+              <Ionicons name="time-outline" size={14} color={Palette.textMuted} />
+              <Text style={styles.revokedInfoText}>
+                Ended at {session?.updatedAt ? new Date(session.updatedAt).toLocaleTimeString() : '—'}
               </Text>
             </View>
-            <Text style={styles.bannerUser}>
-              Broadcaster: <Text style={styles.bannerUserBold}>{session.userName}</Text>
-            </Text>
-          </GlassCard>
+          </View>
 
-          {/* Map View */}
-          <View style={styles.mapContainer}>
+          <TouchableOpacity style={styles.returnBtn} onPress={() => router.replace('/')} activeOpacity={0.82}>
+            <Ionicons name="home-outline" size={16} color={Palette.textPrimary} />
+            <Text style={styles.returnBtnText}>Return to Dashboard</Text>
+          </TouchableOpacity>
+        </View>
+
+      ) : session ? (
+        /* Active Session */
+        <View style={styles.activeSection}>
+
+          {/* Status Banner */}
+          <View style={[styles.statusBanner, { borderColor: isSOS ? Palette.borderCoral : Palette.accentTealGlow }]}>
+            <View style={styles.statusBannerLeft}>
+              <View style={[styles.statusLiveDot, { backgroundColor: isSOS ? Palette.accentCoral : Palette.accentTeal }]} />
+              <View>
+                <Text style={[styles.statusBannerTitle, { color: isSOS ? Palette.accentCoral : Palette.accentTeal }]}>
+                  {isSOS ? '🚨 EMERGENCY SOS ACTIVE' : '🛰️ SATELLITE STREAMING'}
+                </Text>
+                <Text style={styles.statusBannerUser}>
+                  Broadcasting: <Text style={styles.statusBannerUserBold}>{session.userName}</Text>
+                </Text>
+              </View>
+            </View>
+            <View style={styles.pingBadge}>
+              <Text style={styles.pingText}>
+                {secondsAgo === 0 ? 'live' : `${secondsAgo}s`}
+              </Text>
+            </View>
+          </View>
+
+          {/* Map Container */}
+          <View style={[styles.mapContainer, { borderColor: isSOS ? Palette.borderCoral : Palette.borderGlass }]}>
             {Platform.OS !== 'web' && MapViewComponent ? (
               <MapViewComponent
                 style={styles.mapView}
@@ -264,16 +291,8 @@ export default function LiveTrackingViewerScreen() {
                   <CircleComponent
                     center={{ latitude: session.latitude, longitude: session.longitude }}
                     radius={Math.max(20, session.accuracy || 25)}
-                    fillColor={
-                      session.status === 'sos'
-                        ? 'rgba(255, 59, 48, 0.2)'
-                        : 'rgba(0, 242, 254, 0.15)'
-                    }
-                    strokeColor={
-                      session.status === 'sos'
-                        ? Palette.accentCoral
-                        : Palette.accentTeal
-                    }
+                    fillColor={isSOS ? 'rgba(255, 59, 48, 0.18)' : 'rgba(0, 242, 254, 0.14)'}
+                    strokeColor={isSOS ? Palette.accentCoral : Palette.accentTeal}
                     strokeWidth={1.5}
                   />
                 )}
@@ -284,88 +303,121 @@ export default function LiveTrackingViewerScreen() {
                     description={`Accuracy: ±${Math.round(session.accuracy || 10)}m`}
                   >
                     <View style={styles.customPin}>
-                      <View
-                        style={[
-                          styles.pinOuterPulse,
-                          {
-                            backgroundColor:
-                              session.status === 'sos'
-                                ? 'rgba(255, 59, 48, 0.4)'
-                                : 'rgba(0, 242, 254, 0.4)',
-                          },
-                        ]}
-                      />
-                      <View
-                        style={[
-                          styles.pinInnerCore,
-                          {
-                            backgroundColor:
-                              session.status === 'sos'
-                                ? Palette.accentCoral
-                                : Palette.accentTeal,
-                          },
-                        ]}
-                      />
+                      <View style={[
+                        styles.pinOuterPulse,
+                        { backgroundColor: isSOS ? 'rgba(255,59,48,0.38)' : 'rgba(0,242,254,0.38)' }
+                      ]} />
+                      <View style={[
+                        styles.pinInnerCore,
+                        { backgroundColor: isSOS ? Palette.accentCoral : Palette.accentTeal }
+                      ]} />
                     </View>
                   </MarkerComponent>
                 )}
               </MapViewComponent>
             ) : (
-              /* Radar Web Fallback */
+              /* Web / Fallback */
               <View style={styles.radarFallback}>
                 <Ionicons
-                  name={session.status === 'sos' ? 'warning' : 'navigate'}
-                  size={36}
-                  color={session.status === 'sos' ? Palette.accentCoral : Palette.accentTeal}
+                  name={isSOS ? 'warning' : 'navigate'}
+                  size={40}
+                  color={isSOS ? Palette.accentCoral : Palette.accentTeal}
                 />
-                <Text style={styles.radarCoordsText}>
+                <Text style={styles.radarCoords}>
                   {session.latitude.toFixed(5)}, {session.longitude.toFixed(5)}
                 </Text>
-                <Text style={styles.radarAccuracy}>
-                  Accuracy: ±{Math.round(session.accuracy || 10)}m
-                </Text>
+                <Text style={styles.radarAccuracy}>Accuracy ±{Math.round(session.accuracy || 10)}m</Text>
               </View>
             )}
 
-            {/* Floating Live Telemetry Badge */}
+            {/* Floating Coord Pill */}
             <View style={styles.floatingCoordPill}>
-              <Ionicons name="location" size={13} color={Palette.accentLime} />
+              <Ionicons name="location" size={12} color={Palette.accentLime} />
               <Text style={styles.floatingCoordText}>
                 {session.latitude.toFixed(5)}, {session.longitude.toFixed(5)}
               </Text>
             </View>
+
+            {/* Map corner label */}
+            <View style={styles.mapCornerLabel}>
+              <Text style={styles.mapCornerText}>LIVE</Text>
+            </View>
           </View>
 
-          {/* Quick Action Buttons */}
-          <View style={styles.sessionActions}>
-            <TacticalButton
-              label="Get Directions in Maps"
-              variant="primary"
-              icon={<Ionicons name="navigate-outline" size={16} color="#0A0C10" />}
-              onPress={openDirections}
-              style={styles.sessionActionBtn}
-            />
-            <TacticalButton
-              label="Call 112 Helpline"
-              variant="coral"
-              icon={<Ionicons name="call" size={16} color="#FFFFFF" />}
-              onPress={callEmergency}
-              style={styles.sessionActionBtn}
-            />
+          {/* Telemetry Detail Row */}
+          <View style={styles.telemetryRow}>
+            <View style={styles.telemetryChip}>
+              <Ionicons name="locate-outline" size={12} color={Palette.accentTeal} />
+              <Text style={styles.telemetryChipLabel}>LAT</Text>
+              <Text style={styles.telemetryChipValue}>{session.latitude.toFixed(5)}</Text>
+            </View>
+            <View style={styles.telemetryChip}>
+              <Ionicons name="locate-outline" size={12} color={Palette.accentTeal} />
+              <Text style={styles.telemetryChipLabel}>LNG</Text>
+              <Text style={styles.telemetryChipValue}>{session.longitude.toFixed(5)}</Text>
+            </View>
+            <View style={styles.telemetryChip}>
+              <Ionicons name="radio-button-on-outline" size={12} color={Palette.accentLime} />
+              <Text style={styles.telemetryChipLabel}>ACC</Text>
+              <Text style={styles.telemetryChipValue}>±{Math.round(session.accuracy || 10)}m</Text>
+            </View>
+          </View>
+
+          {/* Action Buttons */}
+          <View style={styles.actionRow}>
+            <TouchableOpacity style={styles.actionBtnPrimary} onPress={openDirections} activeOpacity={0.82}>
+              <Ionicons name="navigate-outline" size={18} color="#0A0C10" />
+              <Text style={styles.actionBtnPrimaryText}>Get Directions</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionBtnDanger} onPress={callEmergency} activeOpacity={0.82}>
+              <Ionicons name="call" size={18} color="#FFFFFF" />
+              <Text style={styles.actionBtnDangerText}>Call 112</Text>
+            </TouchableOpacity>
           </View>
         </View>
+
       ) : (
-        /* Empty Prompt */
-        <GlassCard style={styles.promptCard}>
-          <View style={styles.promptIconOrb}>
-            <Ionicons name="globe-outline" size={32} color={Palette.accentTeal} />
+        /* Empty / Prompt State */
+        <View style={styles.promptSection}>
+          <View style={styles.promptOrbWrap}>
+            <View style={styles.promptOrbOuter}>
+              <View style={styles.promptOrbInner}>
+                <Ionicons name="globe-outline" size={34} color={Palette.accentTeal} />
+              </View>
+            </View>
           </View>
-          <Text style={styles.promptTitle}>Enter a SafeNest Tracking ID</Text>
+          <Text style={styles.promptTitle}>Enter a Tracking ID</Text>
           <Text style={styles.promptDesc}>
-            Enter or paste a valid session identifier above to monitor real-time satellite coordinates dispatched by your emergency contact.
+            Paste a valid SafeNest session identifier above to monitor real-time coordinates dispatched by your emergency contact.
           </Text>
-        </GlassCard>
+          <View style={styles.promptHintRow}>
+            <View style={styles.promptHint}>
+              <Ionicons name="flash-outline" size={13} color={Palette.accentLime} />
+              <Text style={styles.promptHintText}>Live GPS</Text>
+            </View>
+            <View style={styles.promptHint}>
+              <Ionicons name="shield-checkmark-outline" size={13} color={Palette.accentTeal} />
+              <Text style={styles.promptHintText}>Encrypted</Text>
+            </View>
+            <View style={styles.promptHint}>
+              <Ionicons name="phone-portrait-outline" size={13} color={Palette.accentLime} />
+              <Text style={styles.promptHintText}>No App Needed</Text>
+            </View>
+          </View>
+        </View>
       )}
+
+      {/* ── Footer ── */}
+      <View style={styles.footer}>
+        <View style={styles.footerDivider} />
+        <View style={styles.footerContent}>
+          <View style={styles.footerBrand}>
+            <View style={styles.footerBrandDot} />
+            <Text style={styles.footerBrandText}>SAFENEST</Text>
+          </View>
+          <Text style={styles.footerTagline}>Safety. Everywhere. Always.</Text>
+        </View>
+      </View>
     </ScrollView>
   );
 }
@@ -377,185 +429,323 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: Spacing.four,
-    paddingTop: Platform.select({ ios: 60, android: 45 }) ?? 45,
-    paddingBottom: 110,
+    paddingTop: Platform.select({ ios: 58, android: 44 }) ?? 44,
+    paddingBottom: 100,
   },
-  topNav: {
+
+  /* ── Header Bar ── */
+  headerBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: Spacing.four,
   },
   backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
+    width: 38,
+    height: 38,
     borderRadius: Radius.md,
     backgroundColor: Palette.bgElevated,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  backBtnText: {
+  brandPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.bgElevated,
+    borderWidth: 1,
+    borderColor: Palette.borderGlass,
+  },
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Palette.accentTeal,
+  },
+  brandText: {
     color: Palette.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  editorialHeader: {
-    marginBottom: Spacing.four,
-  },
-  kicker: {
-    color: Palette.accentTeal,
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 1.5,
-    marginBottom: 6,
+    letterSpacing: 2,
   },
-  heading: {
-    color: Palette.textPrimary,
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    marginBottom: 6,
-  },
-  subheading: {
-    color: Palette.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  searchCard: {
+
+  /* ── Hero Section ── */
+  heroSection: {
     marginBottom: Spacing.four,
   },
-  searchLabel: {
+  heroIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: Radius.lg,
+    backgroundColor: Palette.accentTealSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.three,
+  },
+  heroKicker: {
     color: Palette.accentTeal,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 1.2,
-    marginBottom: Spacing.two,
+    letterSpacing: 2,
+    marginBottom: 10,
   },
-  searchRow: {
-    flexDirection: 'row',
+  heroTitle: {
+    color: Palette.textPrimary,
+    fontSize: 38,
+    fontWeight: '900',
+    letterSpacing: -1,
+    lineHeight: 42,
+    marginBottom: 12,
+  },
+  heroSubtitle: {
+    color: Palette.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
+    maxWidth: 300,
+  },
+
+  /* Divider */
+  divider: {
+    height: 1,
+    backgroundColor: Palette.borderSubtle,
+    marginBottom: Spacing.four,
+  },
+
+  /* ── Input Section ── */
+  inputSection: {
+    marginBottom: Spacing.four,
     gap: 10,
   },
-  searchInput: {
-    flex: 1,
-    backgroundColor: Palette.bgSecondary,
-    color: Palette.textPrimary,
+  inputSectionLabel: {
+    color: Palette.accentTeal,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Palette.bgElevated,
     borderRadius: Radius.md,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    fontSize: 14,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
+    paddingHorizontal: 14,
+    paddingVertical: 2,
+    gap: 8,
+  },
+  inputRowFocused: {
+    borderColor: Palette.accentTeal,
+    backgroundColor: 'rgba(0, 242, 254, 0.05)',
+  },
+  inputIcon: {
+    flexShrink: 0,
+  },
+  textInput: {
+    flex: 1,
+    color: Palette.textPrimary,
+    fontSize: 15,
+    paddingVertical: 12,
     fontFamily: Platform.select({ ios: 'Courier', default: 'monospace' }),
   },
-  searchBtn: {
-    minWidth: 110,
-    minHeight: 46,
+  clearBtn: {
+    padding: 4,
   },
-  statusBox: {
+  connectBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Palette.accentTeal,
+    borderRadius: Radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+  },
+  connectBtnText: {
+    color: '#0A0C10',
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+
+  /* ── Loading State ── */
+  loadingCard: {
+    alignItems: 'center',
     padding: Spacing.five,
     gap: 10,
   },
-  statusBoxText: {
-    color: Palette.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  revokedCard: {
-    padding: Spacing.four,
-  },
-  revokedHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: Spacing.three,
-  },
-  revokedIconOrb: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Palette.accentCoralSoft,
+  loadingOrb: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Palette.accentTealSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 4,
   },
-  revokedTitle: {
-    color: Palette.accentCoral,
+  loadingTitle: {
+    color: Palette.textPrimary,
     fontSize: 16,
     fontWeight: '800',
   },
-  revokedSub: {
+  loadingDesc: {
     color: Palette.textSecondary,
     fontSize: 13,
-    marginTop: 2,
+    textAlign: 'center',
+    lineHeight: 19,
   },
-  revokedDetails: {
-    backgroundColor: 'rgba(0, 0, 0, 0.25)',
-    borderRadius: Radius.md,
-    padding: Spacing.three,
-    gap: 6,
-    marginBottom: Spacing.four,
-  },
-  revokedDetailText: {
-    color: Palette.textMuted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  returnBtn: {
-    width: '100%',
-  },
-  activeSessionSection: {
-    gap: 12,
-  },
-  statusBanner: {
-    padding: Spacing.three,
-  },
-  bannerTop: {
+  loadingPulseRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  bannerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
+    marginTop: 4,
   },
-  statusDot: {
+  loadingPulseDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
+    backgroundColor: Palette.accentTeal,
   },
-  bannerTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1,
+
+  /* ── Revoked State ── */
+  revokedContainer: {
+    alignItems: 'center',
+    paddingVertical: Spacing.five,
+    gap: 12,
   },
-  bannerTicker: {
-    color: Palette.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
+  revokedIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: Palette.accentCoralSoft,
+    borderWidth: 1,
+    borderColor: Palette.borderCoral,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
   },
-  bannerUser: {
+  revokedHeadline: {
+    color: Palette.accentCoral,
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  revokedUser: {
     color: Palette.textSecondary,
-    fontSize: 13,
+    fontSize: 14,
   },
-  bannerUserBold: {
+  revokedInfoBox: {
+    width: '100%',
+    backgroundColor: Palette.bgElevated,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Palette.borderCoral,
+    padding: Spacing.three,
+    gap: 10,
+    marginVertical: 4,
+  },
+  revokedInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  revokedInfoText: {
+    color: Palette.textMuted,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  returnBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    paddingVertical: 14,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.bgElevated,
+    borderWidth: 1,
+    borderColor: Palette.borderGlass,
+    marginTop: 4,
+  },
+  returnBtnText: {
     color: Palette.textPrimary,
+    fontSize: 14,
     fontWeight: '700',
   },
+
+  /* ── Active Session ── */
+  activeSection: {
+    gap: 14,
+  },
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Palette.bgElevated,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    padding: 14,
+  },
+  statusBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  statusLiveDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    flexShrink: 0,
+  },
+  statusBannerTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginBottom: 2,
+  },
+  statusBannerUser: {
+    color: Palette.textMuted,
+    fontSize: 12,
+  },
+  statusBannerUserBold: {
+    color: Palette.textSecondary,
+    fontWeight: '700',
+  },
+  pingBadge: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    backgroundColor: 'rgba(0, 242, 254, 0.1)',
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.25)',
+  },
+  pingText: {
+    color: Palette.accentTeal,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+
+  /* Map */
   mapContainer: {
     width: '100%',
-    height: 320,
+    height: 310,
     borderRadius: Radius.xl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: Palette.borderGlass,
     backgroundColor: Palette.bgSecondary,
     position: 'relative',
+  },
+  borderGlass: {
+    borderColor: Palette.borderGlass,
   },
   mapView: {
     width: '100%',
@@ -566,9 +756,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pinOuterPulse: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     position: 'absolute',
   },
   pinInnerCore: {
@@ -582,11 +772,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 10,
   },
-  radarCoordsText: {
+  radarCoords: {
     color: Palette.textPrimary,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     fontFamily: Platform.select({ ios: 'Courier', default: 'monospace' }),
   },
@@ -600,54 +790,199 @@ const styles = StyleSheet.create({
     left: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(10, 12, 16, 0.88)',
+    gap: 5,
+    backgroundColor: 'rgba(10, 12, 16, 0.9)',
     paddingVertical: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     borderRadius: Radius.full,
     borderWidth: 1,
     borderColor: Palette.borderGlass,
   },
   floatingCoordText: {
     color: Palette.textPrimary,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     fontFamily: Platform.select({ ios: 'Courier', default: 'monospace' }),
   },
-  sessionActions: {
+  mapCornerLabel: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(0, 242, 254, 0.15)',
+    borderRadius: Radius.sm,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.3)',
+  },
+  mapCornerText: {
+    color: Palette.accentTeal,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+
+  /* Telemetry Row */
+  telemetryRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  telemetryChip: {
+    flex: 1,
+    backgroundColor: Palette.bgElevated,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: 10,
+    alignItems: 'center',
+    gap: 4,
+  },
+  telemetryChipLabel: {
+    color: Palette.textMuted,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  telemetryChipValue: {
+    color: Palette.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+    fontFamily: Platform.select({ ios: 'Courier', default: 'monospace' }),
+  },
+
+  /* Action Buttons */
+  actionRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 4,
   },
-  sessionActionBtn: {
+  actionBtnPrimary: {
     flex: 1,
-    minHeight: 46,
-  },
-  promptCard: {
-    alignItems: 'center',
-    padding: Spacing.five,
-    marginTop: Spacing.two,
-  },
-  promptIconOrb: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Palette.accentTealSoft,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.three,
+    gap: 8,
+    backgroundColor: Palette.accentTeal,
+    borderRadius: Radius.md,
+    paddingVertical: 14,
+  },
+  actionBtnPrimaryText: {
+    color: '#0A0C10',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  actionBtnDanger: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Palette.accentCoral,
+    borderRadius: Radius.md,
+    paddingVertical: 14,
+  },
+  actionBtnDangerText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  /* ── Prompt / Empty State ── */
+  promptSection: {
+    alignItems: 'center',
+    paddingVertical: Spacing.five,
+    gap: 12,
+  },
+  promptOrbWrap: {
+    marginBottom: 4,
+  },
+  promptOrbOuter: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: 'rgba(0, 242, 254, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  promptOrbInner: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Palette.accentTealSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 242, 254, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   promptTitle: {
     color: Palette.textPrimary,
-    fontSize: 18,
-    fontWeight: '800',
-    marginBottom: 6,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.4,
   },
   promptDesc: {
     color: Palette.textSecondary,
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 20,
-    maxWidth: 320,
+    maxWidth: 300,
+  },
+  promptHintRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  promptHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Palette.bgElevated,
+    borderRadius: Radius.full,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+  },
+  promptHintText: {
+    color: Palette.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+
+  /* ── Footer ── */
+  footer: {
+    marginTop: Spacing.five,
+  },
+  footerDivider: {
+    height: 1,
+    backgroundColor: Palette.borderSubtle,
+    marginBottom: 16,
+  },
+  footerContent: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  footerBrand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  footerBrandDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: Palette.accentTeal,
+  },
+  footerBrandText: {
+    color: Palette.textMuted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
+  footerTagline: {
+    color: Palette.textMuted,
+    fontSize: 11,
+    letterSpacing: 0.5,
   },
 });

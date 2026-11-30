@@ -295,11 +295,16 @@ export default function SafetyTimerScreen() {
             }}
             accessible={true}
             accessibilityRole="button"
-            accessibilityLabel="Back to dashboard"
+            accessibilityLabel="Back"
           >
-            <Ionicons name="arrow-back" size={16} color={Palette.textPrimary} />
-            <Text style={styles.backBtnText}>Dashboard</Text>
+            <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
+            <Text style={styles.backBtnText}>Back</Text>
           </TouchableOpacity>
+
+          <View style={styles.brandPill}>
+            <View style={styles.brandDot} />
+            <Text style={styles.brandText}>SAFENEST</Text>
+          </View>
 
           <StatusBadge
             label={isActive ? 'SENTINEL ENGAGED' : 'STANDBY'}
@@ -512,18 +517,41 @@ const styles = StyleSheet.create({
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     paddingVertical: 7,
     paddingHorizontal: 12,
-    borderRadius: Radius.md,
+    borderRadius: Radius.full,
     backgroundColor: Palette.bgElevated,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
   },
   backBtnText: {
     color: Palette.textPrimary,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
+  },
+  brandPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: Radius.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Palette.accentLime,
+  },
+  brandText: {
+    color: Palette.textPrimary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   editorialHeader: {
     marginBottom: Spacing.four,

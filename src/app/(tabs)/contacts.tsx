@@ -37,6 +37,8 @@ export default function ContactsScreen() {
   const [phone, setPhone] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [nameFocused, setNameFocused] = useState(false);
+  const [phoneFocused, setPhoneFocused] = useState(false);
 
   useEffect(() => {
     async function loadContacts() {
@@ -61,13 +63,13 @@ export default function ContactsScreen() {
           }
         }
       } catch {
-        Alert.alert('Error', 'Could not load saved contacts from secure storage.');
+        Alert.alert('Storage', 'Could not load saved contacts from secure storage.');
       } finally {
         setLoaded(true);
       }
     }
 
-    loadContacts();
+    void loadContacts();
   }, []);
 
   async function saveContacts(next: Contact[]) {
@@ -78,7 +80,7 @@ export default function ContactsScreen() {
         void syncContactsToCloud(auth.currentUser.uid, next);
       }
     } catch {
-      Alert.alert('Error', 'Could not save contacts to secure storage.');
+      Alert.alert('Storage Error', 'Could not save contacts to secure storage.');
     }
   }
 
@@ -87,7 +89,7 @@ export default function ContactsScreen() {
     const cleanPhone = phone.trim();
 
     if (!cleanName || !cleanPhone) {
-      Alert.alert('Missing Details', 'Please enter both contact name and phone number.');
+      Alert.alert('Missing Details', 'Please enter both a contact name and phone number.');
       return;
     }
 
@@ -136,15 +138,15 @@ export default function ContactsScreen() {
       if (canOpen) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Call Contact', `Calling ${phoneNumber}`);
+        Alert.alert('Direct Call', `Calling ${phoneNumber}`);
       }
     } catch {
-      Alert.alert('Error', `Could not initiate call to ${phoneNumber}`);
+      Alert.alert('Call Error', `Could not initiate call to ${phoneNumber}`);
     }
   }
 
   async function testAlertContact(contactItem: Contact) {
-    const msg = `SafeNest Alert Test: Hi ${contactItem.name}, this is a verified test from my SafeNest emergency app. You are registered in my Safe Circle.`;
+    const msg = `SafeNest Alert Test: Hi ${contactItem.name}, this is a verified safety test from my SafeNest emergency app. You are registered in my Safe Circle.`;
     const smsUrl = `sms:${contactItem.phone}?body=${encodeURIComponent(msg)}`;
     try {
       const canOpen = await Linking.canOpenURL(smsUrl);
@@ -160,7 +162,7 @@ export default function ContactsScreen() {
 
   function getInitials(fullName: string) {
     const parts = fullName.trim().split(' ');
-    if (parts.length >= 2) {
+    if (parts.length >= 2 && parts[0] && parts[1]) {
       return (parts[0][0] + parts[1][0]).toUpperCase();
     }
     return fullName.substring(0, 2).toUpperCase();
@@ -172,63 +174,81 @@ export default function ContactsScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={styles.content}>
-        {/* Top Navigation & Status */}
+        {/* Top Navigation & Status Bar */}
         <View style={styles.topNav}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => {
-              if (router.canGoBack()) {
-                router.back();
-              } else {
-                router.replace('/');
-              }
-            }}
-            accessible={true}
-            accessibilityRole="button"
-            accessibilityLabel="Back to dashboard"
-          >
-            <Ionicons name="arrow-back" size={16} color={Palette.textPrimary} />
-            <Text style={styles.backBtnText}>Dashboard</Text>
-          </TouchableOpacity>
+          <View style={styles.brandRow}>
+            {router.canGoBack() && (
+              <TouchableOpacity
+                style={styles.backBtn}
+                onPress={() => router.back()}
+                accessible={true}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
+              </TouchableOpacity>
+            )}
+            <View style={styles.brandOrb}>
+              <Ionicons name="people" size={15} color={Palette.accentLime} />
+            </View>
+            <Text style={styles.brandTitle}>SAFE CIRCLE</Text>
+          </View>
 
           <StatusBadge
-            label={`${contacts.length} IN CIRCLE`}
+            label={`${contacts.length} ENROLLED`}
             variant={contacts.length > 0 ? 'lime' : 'neutral'}
+            pulse={contacts.length > 0}
           />
         </View>
 
         {/* Editorial Header */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.kicker}>GUARDIAN MESH</Text>
-          <Text style={styles.heading}>Safe Circle.</Text>
+          <Text style={styles.kicker}>GUARDIAN MESH • DISPATCH READY</Text>
+          <Text style={styles.heading}>Emergency{'\n'}Safe Circle.</Text>
           <Text style={styles.subheading}>
-            Trusted people who receive instantaneous automated SMS dispatch and live satellite telemetry links when SOS is triggered.
+            Trusted guardians who receive immediate automated SMS dispatch and live satellite telemetry streams when SOS is triggered or arrival watch expires.
           </Text>
         </View>
 
         {/* Add Contact Card */}
-        <GlassCard style={styles.addCard}>
-          <Text style={styles.addCardTitle}>ENROLL NEW GUARDIAN</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Full Name (e.g. Elena Rostova)"
-            placeholderTextColor={Palette.textMuted}
-            value={name}
-            onChangeText={setName}
-            autoCorrect={false}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Mobile Number (e.g. +1 555 019 2834)"
-            placeholderTextColor={Palette.textMuted}
-            keyboardType="phone-pad"
-            value={phone}
-            onChangeText={setPhone}
-          />
+        <GlassCard variant="elevated" style={styles.addCard}>
+          <View style={styles.addCardHeader}>
+            <Ionicons name="person-add-outline" size={15} color={Palette.accentLime} />
+            <Text style={styles.addCardTitle}>ENROLL NEW GUARDIAN</Text>
+          </View>
+
+          <View style={[styles.inputRow, nameFocused && styles.inputRowFocused]}>
+            <Ionicons name="person-outline" size={16} color={nameFocused ? Palette.accentLime : Palette.textMuted} style={styles.inputIcon} />
+            <TextInput
+              style={styles.input}
+              placeholder="Guardian Full Name"
+              placeholderTextColor={Palette.textMuted}
+              value={name}
+              onChangeText={setName}
+              onFocus={() => setNameFocused(true)}
+              onBlur={() => setNameFocused(false)}
+              autoCorrect={false}
+            />
+          </View>
+
+          <View style={[styles.inputRow, phoneFocused && styles.inputRowFocused]}>
+            <Ionicons name="call-outline" size={16} color={phoneFocused ? Palette.accentLime : Palette.textMuted} style={styles.inputIcon} />
+            <TextInput
+              style={styles.input}
+              placeholder="Mobile Phone Number"
+              placeholderTextColor={Palette.textMuted}
+              keyboardType="phone-pad"
+              value={phone}
+              onChangeText={setPhone}
+              onFocus={() => setPhoneFocused(true)}
+              onBlur={() => setPhoneFocused(false)}
+            />
+          </View>
+
           <TacticalButton
-            label="+ Add Guardian"
+            label="+ Enroll Guardian"
             variant="primary"
-            icon={<Ionicons name="person-add" size={16} color="#0A0C10" />}
+            icon={<Ionicons name="shield-checkmark" size={16} color="#0A0C10" />}
             onPress={addContact}
             loading={adding}
             style={styles.addBtn}
@@ -244,8 +264,8 @@ export default function ContactsScreen() {
           ListHeaderComponent={
             contacts.length > 0 ? (
               <View style={styles.listHeaderRow}>
-                <Text style={styles.listHeaderTitle}>ACTIVE GUARDIANS</Text>
-                <Text style={styles.listHeaderMeta}>SYNCED TO CLOUD</Text>
+                <Text style={styles.listHeaderTitle}>ACTIVE GUARDIANS ({contacts.length})</Text>
+                <Text style={styles.listHeaderMeta}>END-TO-END SYNCED</Text>
               </View>
             ) : undefined
           }
@@ -253,17 +273,17 @@ export default function ContactsScreen() {
             loaded ? (
               <GlassCard style={styles.emptyCard}>
                 <View style={styles.emptyIconOrb}>
-                  <Ionicons name="people-outline" size={32} color={Palette.accentLime} />
+                  <Ionicons name="heart-outline" size={32} color={Palette.accentLime} />
                 </View>
-                <Text style={styles.emptyTitle}>No Guardians Configured</Text>
+                <Text style={styles.emptyTitle}>Your Safe Circle is Empty</Text>
                 <Text style={styles.emptyDesc}>
-                  Add at least 1 or 2 people you trust. In emergencies, SafeNest dispatches simulated SMS alerts with your real-time satellite coordinates to your safe circle.
+                  Add 1 or 2 family members or close friends you trust. When you trigger emergency SOS, SafeNest immediately dispatches SMS alerts with your live coordinates.
                 </Text>
               </GlassCard>
             ) : undefined
           }
           renderItem={({ item }) => (
-            <GlassCard style={styles.contactCard}>
+            <GlassCard variant="default" style={styles.contactCard}>
               <View style={styles.contactTopRow}>
                 <View style={styles.avatarOrb}>
                   <Text style={styles.avatarText}>{getInitials(item.name)}</Text>
@@ -289,17 +309,19 @@ export default function ContactsScreen() {
                 <TouchableOpacity
                   style={styles.contactActionBtn}
                   onPress={() => callContact(item.phone)}
+                  activeOpacity={0.8}
                 >
-                  <Ionicons name="call" size={14} color={Palette.textPrimary} />
+                  <Ionicons name="call" size={13} color={Palette.textPrimary} />
                   <Text style={styles.contactActionText}>Direct Call</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   style={[styles.contactActionBtn, styles.testAlertBtn]}
                   onPress={() => testAlertContact(item)}
+                  activeOpacity={0.8}
                 >
                   <Ionicons name="send" size={13} color={Palette.accentLime} />
-                  <Text style={[styles.contactActionText, { color: Palette.accentLime }]}>Test Alert</Text>
+                  <Text style={[styles.contactActionText, { color: Palette.accentLime }]}>Test Alert SMS</Text>
                 </TouchableOpacity>
               </View>
             </GlassCard>
@@ -326,21 +348,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: Spacing.four,
   },
-  backBtn: {
+  brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    borderRadius: Radius.md,
+    gap: 8,
+  },
+  backBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: Palette.bgElevated,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  backBtnText: {
+  brandOrb: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Palette.accentLimeSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 58, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandTitle: {
     color: Palette.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
   editorialHeader: {
     marginBottom: Spacing.four,
@@ -354,36 +391,55 @@ const styles = StyleSheet.create({
   },
   heading: {
     color: Palette.textPrimary,
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: '800',
-    letterSpacing: -0.5,
-    marginBottom: 6,
+    letterSpacing: -0.8,
+    lineHeight: 38,
+    marginBottom: 8,
   },
   subheading: {
     color: Palette.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
     lineHeight: 20,
   },
   addCard: {
     marginBottom: Spacing.four,
+    padding: Spacing.three,
+  },
+  addCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: Spacing.two,
   },
   addCardTitle: {
     color: Palette.accentLime,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
-    marginBottom: Spacing.two,
   },
-  input: {
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: Palette.bgSecondary,
-    color: Palette.textPrimary,
     borderRadius: Radius.md,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    fontSize: 14,
     borderWidth: 1,
     borderColor: Palette.borderSubtle,
+    paddingHorizontal: 12,
     marginBottom: 10,
+  },
+  inputRowFocused: {
+    borderColor: Palette.accentLime,
+    backgroundColor: 'rgba(212, 255, 58, 0.03)',
+  },
+  inputIcon: {
+    marginRight: 8,
+  },
+  input: {
+    flex: 1,
+    color: Palette.textPrimary,
+    paddingVertical: 12,
+    fontSize: 14,
   },
   addBtn: {
     marginTop: 2,
@@ -470,7 +526,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: Radius.sm,
     backgroundColor: Palette.bgElevated,
     borderWidth: 1,
@@ -488,7 +544,7 @@ const styles = StyleSheet.create({
   emptyCard: {
     alignItems: 'center',
     padding: Spacing.five,
-    marginTop: Spacing.three,
+    marginTop: Spacing.two,
   },
   emptyIconOrb: {
     width: 64,
