@@ -7,6 +7,8 @@
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.0",
+    "expo-asset": "~58.0.21",
+    "expo-audio": "~58.0.12",
     "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "^58.0.22",
@@ -22,6 +24,7 @@
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "firebase": "^13.4.0",
     "react": "19.3.0",
@@ -48,7 +51,10 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:security": "npx firebase-tools emulators:exec --project safenest-98008 --only database \"node scripts/test-rules.mjs\""
+    "test:security": "npx firebase-tools emulators:exec --project safenest-98008 --only database \"node scripts/test-rules.mjs\"",
+    "test:phase2": "npx firebase-tools emulators:exec --project safenest-98008 --only database,hosting \"node scripts/test-phase2.mjs\"",
+    "test:phase3": "npx firebase-tools emulators:exec --project safenest-98008 --only database,hosting \"node scripts/test-phase3.mjs\"",
+    "test:regressions": "npx firebase-tools emulators:exec --project safenest-98008 --only database,hosting \"node scripts/test-regressions.mjs\""
   },
   "private": true
 }

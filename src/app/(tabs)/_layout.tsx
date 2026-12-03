@@ -7,7 +7,7 @@ import { Palette } from '@/constants/theme';
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
 const ICON_OUTLINE_MAP: Partial<Record<string, IoniconsName>> = {
-  'shield-sharp': 'shield-outline',
+  'home': 'home-outline',
   'navigate': 'navigate-outline',
   'people': 'people-outline',
   'book': 'book-outline',
@@ -70,9 +70,9 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Command',
+          title: 'Dashboard',
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="shield-sharp" focused={focused} />
+            <TabIcon name="home" focused={focused} />
           ),
         }}
       />

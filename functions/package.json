@@ -1,0 +1,17 @@
+{
+  "name": "safenest-functions",
+  "version": "1.0.0",
+  "description": "SafeNest automated emergency dispatch, overdue safety watch, and Twilio delivery webhook Cloud Functions",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.2"
+  },
+  "scripts": {
+    "lint": "node --check index.js && node --check dispatch-core.js"
+  },
+  "private": true
+}

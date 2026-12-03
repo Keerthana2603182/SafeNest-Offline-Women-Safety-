@@ -9,7 +9,7 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 export const Palette = {
-  // Warm Ivory & Soft Cream Canvas
+  // Soft Ivory & Warm Cream Canvas
   bgPrimary: '#FBF9F5',
   bgSecondary: '#F3EFE8',
   bgSurface: '#FFFFFF',
@@ -17,18 +17,28 @@ export const Palette = {
   bgCard: 'rgba(255, 255, 255, 0.94)',
   bgGlass: 'rgba(251, 249, 245, 0.88)',
   bgGlassLight: 'rgba(255, 255, 255, 0.65)',
+  bgIvory: '#F7F3E7',
 
-  // Charcoal & Graphite Typography
+  // Deep Charcoal & Graphite Typography
   textPrimary: '#191C21',
   textSecondary: '#4B5162',
   textMuted: '#848C9E',
   textInverse: '#FAF8F5',
+  textCharcoal: '#191C21',
 
-  // Muted Mint (Safe / Ready / Active Sentinels)
+  // Warm Peach & Soft Apricot (Signature SafeNest Lifestyle Accent)
+  accentPeach: '#FB923C',
+  accentPeachDark: '#EA580C',
+  accentPeachLight: '#FDBA74',
+  accentPeachSoft: 'rgba(251, 146, 60, 0.12)',
+  accentPeachGlow: 'rgba(251, 146, 60, 0.28)',
+
+  // Muted Sage / Mint Green (Safe, Guarded & Sentinel Status)
   accentLime: '#059669', // Muted Mint / Emerald
   accentLimeDark: '#047857',
   accentLimeSoft: 'rgba(5, 150, 105, 0.10)',
   accentLimeGlow: 'rgba(5, 150, 105, 0.22)',
+  accentGreen: '#059669',
 
   // Subtle Teal (Live Telemetry & GPS Satellites)
   accentTeal: '#0D9488',

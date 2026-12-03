@@ -17,16 +17,17 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
 import { auth } from '@/lib/firebase';
-import { fetchContactsFromCloud, syncContactsToCloud } from '@/lib/safety-service';
+import {
+  fetchContactsFromCloud,
+  syncContactsToCloud,
+  TrustedContact,
+} from '@/lib/safety-service';
 
-type Contact = {
-  id: string;
-  name: string;
-  phone: string;
-};
+type Contact = TrustedContact;
 
 const STORAGE_KEY = 'safenest_trusted_contacts';
 
@@ -99,12 +100,14 @@ export default function ContactsScreen() {
     }
 
     setAdding(true);
-    const next = [
+    const next: Contact[] = [
       ...contacts,
       {
         id: Date.now().toString(),
         name: cleanName,
         phone: cleanPhone,
+        selectedForSOS: true,
+        consentConfirmed: true,
       },
     ];
 
@@ -112,6 +115,13 @@ export default function ContactsScreen() {
     setName('');
     setPhone('');
     setAdding(false);
+  }
+
+  function toggleContactSelected(id: string) {
+    const next = contacts.map((c) =>
+      c.id === id ? { ...c, selectedForSOS: c.selectedForSOS === false } : c
+    );
+    void saveContacts(next);
   }
 
   function removeContact(id: string, contactName: string) {
@@ -188,25 +198,21 @@ export default function ContactsScreen() {
                 <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
               </TouchableOpacity>
             )}
-            <View style={styles.brandOrb}>
-              <Ionicons name="people" size={15} color={Palette.accentLime} />
-            </View>
-            <Text style={styles.brandTitle}>SAFE CIRCLE</Text>
+            <SafeNestBrandBadge variant="header" label="Safe Circle" logoSize={24} />
           </View>
 
           <StatusBadge
-            label={`${contacts.length} ENROLLED`}
+            label={`${contacts.length} Saved`}
             variant={contacts.length > 0 ? 'lime' : 'neutral'}
             pulse={contacts.length > 0}
           />
         </View>
 
-        {/* Editorial Header */}
+        {/* Clean Header */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.kicker}>GUARDIAN MESH • DISPATCH READY</Text>
-          <Text style={styles.heading}>Emergency{'\n'}Safe Circle.</Text>
+          <Text style={styles.heading}>Safe Circle</Text>
           <Text style={styles.subheading}>
-            Trusted guardians who receive immediate automated SMS dispatch and live satellite telemetry streams when SOS is triggered or arrival watch expires.
+            Trusted contacts alerted during SOS and safety watches.
           </Text>
         </View>
 
@@ -214,14 +220,14 @@ export default function ContactsScreen() {
         <GlassCard variant="elevated" style={styles.addCard}>
           <View style={styles.addCardHeader}>
             <Ionicons name="person-add-outline" size={15} color={Palette.accentLime} />
-            <Text style={styles.addCardTitle}>ENROLL NEW GUARDIAN</Text>
+            <Text style={styles.addCardTitle}>ADD CONTACT</Text>
           </View>
 
           <View style={[styles.inputRow, nameFocused && styles.inputRowFocused]}>
             <Ionicons name="person-outline" size={16} color={nameFocused ? Palette.accentLime : Palette.textMuted} style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Guardian Full Name"
+              placeholder="Full name"
               placeholderTextColor={Palette.textMuted}
               value={name}
               onChangeText={setName}
@@ -235,7 +241,7 @@ export default function ContactsScreen() {
             <Ionicons name="call-outline" size={16} color={phoneFocused ? Palette.accentLime : Palette.textMuted} style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Mobile Phone Number"
+              placeholder="Phone number"
               placeholderTextColor={Palette.textMuted}
               keyboardType="phone-pad"
               value={phone}
@@ -246,9 +252,9 @@ export default function ContactsScreen() {
           </View>
 
           <TacticalButton
-            label="+ Enroll Guardian"
+            label="Add Contact"
             variant="primary"
-            icon={<Ionicons name="shield-checkmark" size={16} color="#0A0C10" />}
+            icon={<Ionicons name="shield-checkmark" size={16} color="#FFFFFF" />}
             onPress={addContact}
             loading={adding}
             style={styles.addBtn}
@@ -264,8 +270,8 @@ export default function ContactsScreen() {
           ListHeaderComponent={
             contacts.length > 0 ? (
               <View style={styles.listHeaderRow}>
-                <Text style={styles.listHeaderTitle}>ACTIVE GUARDIANS ({contacts.length})</Text>
-                <Text style={styles.listHeaderMeta}>END-TO-END SYNCED</Text>
+                <Text style={styles.listHeaderTitle}>CONTACTS ({contacts.length})</Text>
+                <Text style={styles.listHeaderMeta}>SOS SELECTION</Text>
               </View>
             ) : undefined
           }
@@ -273,16 +279,18 @@ export default function ContactsScreen() {
             loaded ? (
               <GlassCard style={styles.emptyCard}>
                 <View style={styles.emptyIconOrb}>
-                  <Ionicons name="heart-outline" size={32} color={Palette.accentLime} />
+                  <Ionicons name="heart-outline" size={28} color={Palette.accentLime} />
                 </View>
-                <Text style={styles.emptyTitle}>Your Safe Circle is Empty</Text>
+                <Text style={styles.emptyTitle}>No contacts added yet</Text>
                 <Text style={styles.emptyDesc}>
-                  Add 1 or 2 family members or close friends you trust. When you trigger emergency SOS, SafeNest immediately dispatches SMS alerts with your live coordinates.
+                  Add trusted family or friends to notify with your live location during emergencies.
                 </Text>
               </GlassCard>
             ) : undefined
           }
-          renderItem={({ item }) => (
+          renderItem={({ item }) => {
+            const isSelected = item.selectedForSOS !== false;
+            return (
             <GlassCard variant="default" style={styles.contactCard}>
               <View style={styles.contactTopRow}>
                 <View style={styles.avatarOrb}>
@@ -293,6 +301,24 @@ export default function ContactsScreen() {
                   <Text style={styles.contactName}>{item.name}</Text>
                   <Text style={styles.contactPhone}>{item.phone}</Text>
                 </View>
+
+                <TouchableOpacity
+                  style={[styles.selectPill, isSelected && styles.selectPillActive]}
+                  onPress={() => toggleContactSelected(item.id)}
+                  accessible={true}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: isSelected }}
+                  accessibilityLabel={`Include ${item.name} in SOS and arrival alerts`}
+                >
+                  <Ionicons
+                    name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
+                    size={15}
+                    color={isSelected ? Palette.accentLime : Palette.textMuted}
+                  />
+                  <Text style={[styles.selectPillText, isSelected && styles.selectPillTextActive]}>
+                    {isSelected ? 'Selected' : 'Paused'}
+                  </Text>
+                </TouchableOpacity>
 
                 <TouchableOpacity
                   style={styles.deleteBtn}
@@ -312,7 +338,7 @@ export default function ContactsScreen() {
                   activeOpacity={0.8}
                 >
                   <Ionicons name="call" size={13} color={Palette.textPrimary} />
-                  <Text style={styles.contactActionText}>Direct Call</Text>
+                  <Text style={styles.contactActionText}>Call</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -321,11 +347,11 @@ export default function ContactsScreen() {
                   activeOpacity={0.8}
                 >
                   <Ionicons name="send" size={13} color={Palette.accentLime} />
-                  <Text style={[styles.contactActionText, { color: Palette.accentLime }]}>Test Alert SMS</Text>
+                  <Text style={[styles.contactActionText, { color: Palette.accentLime }]}>Test SMS</Text>
                 </TouchableOpacity>
               </View>
             </GlassCard>
-          )}
+          );}}
         />
       </View>
     </KeyboardAvoidingView>
@@ -369,7 +395,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: Palette.accentLimeSoft,
     borderWidth: 1,
-    borderColor: 'rgba(212, 255, 58, 0.25)',
+    borderColor: Palette.borderHighlight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -430,7 +456,7 @@ const styles = StyleSheet.create({
   },
   inputRowFocused: {
     borderColor: Palette.accentLime,
-    backgroundColor: 'rgba(212, 255, 58, 0.03)',
+    backgroundColor: Palette.accentLimeSoft,
   },
   inputIcon: {
     marginRight: 8,
@@ -513,7 +539,30 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: Palette.bgSecondary,
+  },
+  selectPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.bgSecondary,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+  },
+  selectPillActive: {
+    backgroundColor: Palette.accentLimeSoft,
+    borderColor: Palette.borderHighlight,
+  },
+  selectPillText: {
+    color: Palette.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  selectPillTextActive: {
+    color: Palette.accentLime,
   },
   contactActionsRow: {
     flexDirection: 'row',
@@ -533,8 +582,8 @@ const styles = StyleSheet.create({
     borderColor: Palette.borderSubtle,
   },
   testAlertBtn: {
-    backgroundColor: 'rgba(212, 255, 58, 0.08)',
-    borderColor: 'rgba(212, 255, 58, 0.25)',
+    backgroundColor: Palette.accentLimeSoft,
+    borderColor: Palette.borderHighlight,
   },
   contactActionText: {
     color: Palette.textPrimary,

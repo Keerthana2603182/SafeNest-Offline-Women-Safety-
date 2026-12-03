@@ -10,13 +10,17 @@ import {
   Vibration,
   View,
 } from 'react-native';
+import { AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
+
+const RINGTONE_SOURCE = require('../../assets/audio/ringtone.mp3');
 
 const PRESET_CALLERS = [
   { name: 'Mom', phone: '+91 98765 43210' },
@@ -44,11 +48,53 @@ export default function FakeCallScreen() {
 
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const inCallIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ringtonePlayerRef = useRef<AudioPlayer | null>(null);
+
+  function stopRingtoneAndVibration() {
+    const player = ringtonePlayerRef.current;
+    if (player) {
+      try {
+        player.loop = false;
+        player.pause();
+        void player.seekTo(0);
+      } catch {
+        // Safe fallback if player already released
+      }
+    }
+    if (Platform.OS !== 'web') {
+      Vibration.cancel();
+    }
+  }
 
   useEffect(() => {
+    void setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: false,
+      interruptionMode: 'duckOthers',
+    }).catch(() => {});
+
+    try {
+      const player = createAudioPlayer(RINGTONE_SOURCE);
+      player.loop = true;
+      player.volume = 1.0;
+      ringtonePlayerRef.current = player;
+    } catch {
+      ringtonePlayerRef.current = null;
+    }
+
     return () => {
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
       if (inCallIntervalRef.current) clearInterval(inCallIntervalRef.current);
+      const player = ringtonePlayerRef.current;
+      ringtonePlayerRef.current = null;
+      if (player) {
+        try {
+          player.pause();
+          player.remove();
+        } catch {
+          // Ignore on unmount
+        }
+      }
       if (Platform.OS !== 'web') Vibration.cancel();
     };
   }, []);
@@ -82,6 +128,18 @@ export default function FakeCallScreen() {
     setCallConnected(false);
     setCallDuration(0);
 
+    const player = ringtonePlayerRef.current;
+    if (player) {
+      try {
+        player.loop = true;
+        player.volume = 1.0;
+        void player.seekTo(0);
+        player.play();
+      } catch {
+        // Quiet fallback if audio playback cannot start
+      }
+    }
+
     if (Platform.OS !== 'web') {
       // Periodic ringtone vibration pattern
       Vibration.vibrate([0, 1000, 1000, 1000, 1000, 1000], true);
@@ -89,8 +147,8 @@ export default function FakeCallScreen() {
   }
 
   function handleAcceptCall() {
+    stopRingtoneAndVibration();
     if (Platform.OS !== 'web') {
-      Vibration.cancel();
       Vibration.vibrate(50);
     }
     setIncomingActive(false);
@@ -105,8 +163,8 @@ export default function FakeCallScreen() {
   }
 
   function handleEndCall() {
+    stopRingtoneAndVibration();
     if (Platform.OS !== 'web') {
-      Vibration.cancel();
       Vibration.vibrate(100);
     }
     if (inCallIntervalRef.current) clearInterval(inCallIntervalRef.current);
@@ -142,27 +200,23 @@ export default function FakeCallScreen() {
           <Text style={styles.backBtnText}>Back</Text>
         </TouchableOpacity>
 
-        <View style={styles.brandPill}>
-          <View style={styles.brandDot} />
-          <Text style={styles.brandText}>SAFENEST</Text>
-        </View>
+        <SafeNestBrandBadge />
 
-        <StatusBadge label="DISCREET ESCAPE" variant="teal" />
+        <StatusBadge label="Fake Call" variant="teal" />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Editorial Heading */}
+        {/* Clean Heading */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.kicker}>DE-ESCALATION SENTINEL</Text>
-          <Text style={styles.heading}>Simulated Call{'\n'}Generator.</Text>
+          <Text style={styles.heading}>Fake Call</Text>
           <Text style={styles.subheading}>
-            Trigger an authentic incoming phone call to gracefully excuse yourself from suspicious or uncomfortable situations.
+            Trigger a realistic incoming call to step away safely.
           </Text>
         </View>
 
         {/* Quick Presets */}
         <View style={styles.presetSection}>
-          <Text style={styles.sectionLabel}>CHOOSE CALLER IDENTITY</Text>
+          <Text style={styles.sectionLabel}>CALLER PRESET</Text>
           <View style={styles.presetGrid}>
             {PRESET_CALLERS.map((p) => {
               const isSelected = callerName === p.name;
@@ -191,13 +245,13 @@ export default function FakeCallScreen() {
 
         {/* Caller Customization Card */}
         <GlassCard variant="elevated" style={styles.formCard}>
-          <Text style={styles.formTitle}>CUSTOMIZE INCOMING DETAILS</Text>
+          <Text style={styles.formTitle}>CALLER DETAILS</Text>
 
           <View style={styles.inputWrapper}>
             <Ionicons name="person" size={16} color={Palette.textMuted} style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Display Name"
+              placeholder="Caller name"
               placeholderTextColor={Palette.textMuted}
               value={callerName}
               onChangeText={setCallerName}
@@ -208,7 +262,7 @@ export default function FakeCallScreen() {
             <Ionicons name="call" size={16} color={Palette.textMuted} style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Phone Number"
+              placeholder="Phone number"
               placeholderTextColor={Palette.textMuted}
               value={callerNumber}
               onChangeText={setCallerNumber}
@@ -219,7 +273,7 @@ export default function FakeCallScreen() {
 
         {/* Trigger Delays */}
         <View style={styles.delaySection}>
-          <Text style={styles.sectionLabel}>SCHEDULE CALL ARRIVAL</Text>
+          <Text style={styles.sectionLabel}>DELAY</Text>
           <View style={styles.delayRow}>
             {[
               { label: 'Instant', secs: 0 },
@@ -243,7 +297,7 @@ export default function FakeCallScreen() {
 
         {/* Direct Trigger Button */}
         <TacticalButton
-          label={countingDown ? `Ring In ${countdownRemaining}s (Cancel)` : 'Trigger Simulated Call Now'}
+          label={countingDown ? `Ringing in ${countdownRemaining}s (Cancel)` : 'Call Now'}
           variant={countingDown ? 'secondary' : 'primary'}
           icon={<Ionicons name="call" size={16} color={countingDown ? Palette.textPrimary : '#FFFFFF'} />}
           onPress={() => {

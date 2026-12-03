@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
 import { getActiveShareId, stopLiveSharing } from '@/lib/safety-service';
@@ -200,10 +201,7 @@ export default function HistoryScreen() {
           <Text style={styles.backBtnText}>Back</Text>
         </TouchableOpacity>
 
-        <View style={styles.brandPill}>
-          <View style={styles.brandDot} />
-          <Text style={styles.brandText}>SAFENEST</Text>
-        </View>
+        <SafeNestBrandBadge />
 
         <StatusBadge label="PRIVACY VAULT" variant="teal" />
       </View>

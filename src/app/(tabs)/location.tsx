@@ -10,20 +10,26 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { DarkMapStyle, Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
+import {
+  getUnifiedTrackingStatus,
+  openAppLocationSettings,
+  startUnifiedTracking,
+  stopUnifiedTracking,
+  subscribeToLocationUpdates,
+} from '@/lib/location-tracking';
 import {
   getActiveShareId,
   startLiveSharing,
   stopLiveSharing,
   subscribeToConnectionStatus,
-  updateLiveLocation,
 } from '@/lib/safety-service';
 
 // Safe platform-aware map loading
@@ -61,102 +67,83 @@ export default function LocationScreen() {
   const [isOnline, setIsOnline] = useState(true);
   const [activeShareId, setActiveShareId] = useState<string | null>(null);
   const [sharingLoading, setSharingLoading] = useState(false);
+  const [backgroundActive, setBackgroundActive] = useState(false);
+  const [trackingLimitation, setTrackingLimitation] = useState<string | null>(null);
 
-  const subscription = useRef<Location.LocationSubscription | null>(null);
+  const locationUnsubRef = useRef<(() => void) | null>(null);
   const activeShareIdRef = useRef<string | null>(null);
 
-  // Monitor online / offline status via Firebase Realtime Database
+  // Monitor online / offline status and sync with unified tracking state
   useEffect(() => {
     const unsubscribe = subscribeToConnectionStatus((online) => {
       setIsOnline(online);
     });
 
-    // Check if an existing share session is already active
     getActiveShareId().then((id) => {
       setActiveShareId(id);
       activeShareIdRef.current = id;
     });
 
+    void getUnifiedTrackingStatus().then((status) => {
+      if (status.isTracking) {
+        setTracking(true);
+        setBackgroundActive(status.backgroundActive);
+        if (status.latestCoords) {
+          setPosition(status.latestCoords);
+          setLastUpdated(new Date(status.latestCoords.timestamp ?? Date.now()).toLocaleTimeString());
+        }
+        if (!status.backgroundActive) {
+          setTrackingLimitation(
+            'Background location ("Allow all the time") is disabled — GPS pauses if you leave the app.'
+          );
+        }
+      }
+    });
+
+    locationUnsubRef.current = subscribeToLocationUpdates((next) => {
+      setPosition(next);
+      setLastUpdated(new Date(next.timestamp ?? Date.now()).toLocaleTimeString());
+    });
+
     return () => {
       unsubscribe();
+      locationUnsubRef.current?.();
+      locationUnsubRef.current = null;
     };
   }, []);
 
-  async function startTracking() {
+  async function startTracking(promptForBackground = true) {
     if (loading || tracking) return;
 
     setLoading(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert(
-          'Location Permission Required',
-          'SafeNest requires location access to monitor your safety and capture GPS coordinates.'
-        );
+      const result = await startUnifiedTracking('live_gps', {
+        featureName: 'Live GPS Tracking',
+        promptForBackground,
+      });
+
+      if (!result.started || !result.coords) {
+        setTracking(false);
+        setBackgroundActive(false);
+        setTrackingLimitation(result.limitationMessage);
         return;
       }
 
-      const current = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-
-      const initial = {
-        latitude: current.coords.latitude,
-        longitude: current.coords.longitude,
-        accuracy: current.coords.accuracy,
-        altitude: current.coords.altitude,
-        speed: current.coords.speed,
-        heading: current.coords.heading,
-      };
-
-      setPosition(initial);
+      setPosition(result.coords);
       setLastUpdated(new Date().toLocaleTimeString());
-
-      if (activeShareIdRef.current) {
-        void updateLiveLocation(activeShareIdRef.current, initial);
-      }
-
-      const watcher = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.Balanced,
-          timeInterval: 4000,
-          distanceInterval: 4,
-        },
-        (next) => {
-          const nextCoords = {
-            latitude: next.coords.latitude,
-            longitude: next.coords.longitude,
-            accuracy: next.coords.accuracy,
-            altitude: next.coords.altitude,
-            speed: next.coords.speed,
-            heading: next.coords.heading,
-          };
-          setPosition(nextCoords);
-          setLastUpdated(new Date().toLocaleTimeString());
-
-          if (activeShareIdRef.current) {
-            void updateLiveLocation(activeShareIdRef.current, nextCoords);
-          }
-        }
-      );
-
-      subscription.current?.remove();
-      subscription.current = watcher;
       setTracking(true);
-    } catch {
-      Alert.alert(
-        'Location Unavailable',
-        'Could not acquire GPS position. Please check that location services (GPS) are toggled ON on your device and try again.'
-      );
+      setBackgroundActive(result.backgroundActive);
+      setTrackingLimitation(result.limitationMessage);
     } finally {
       setLoading(false);
     }
   }
 
-  function stopTracking() {
-    subscription.current?.remove();
-    subscription.current = null;
+  async function stopTracking() {
+    await stopUnifiedTracking('live_gps');
     setTracking(false);
+    setBackgroundActive(false);
+    setTrackingLimitation(null);
   }
 
   // Start live location sharing to Firebase with explicit user consent
@@ -187,14 +174,15 @@ export default function LocationScreen() {
         initialCoords: position,
         note: 'Live Journey Sharing',
         durationMinutes: 60,
+        consumer: 'live_gps',
       });
 
       setActiveShareId(shareId);
       activeShareIdRef.current = shareId;
 
-      // Auto start tracking if not already streaming
+      // Auto start unified tracking if not already streaming
       if (!tracking) {
-        void startTracking();
+        void startTracking(true);
       }
 
       if (cloudSynced && isOnline) {
@@ -246,6 +234,7 @@ export default function LocationScreen() {
             setActiveShareId(null);
             activeShareIdRef.current = null;
             await stopLiveSharing(idToStop, 'revoked');
+            await stopTracking();
             Alert.alert('Sharing Revoked', 'Live location link has been securely deactivated.');
           },
         },
@@ -297,26 +286,19 @@ export default function LocationScreen() {
     const smsUrl = `sms:?body=${encodeURIComponent(message)}`;
 
     try {
-      const canOpen = await Linking.canOpenURL(smsUrl);
-      if (canOpen) {
-        await Linking.openURL(smsUrl);
-      } else {
+      await Linking.openURL(smsUrl);
+    } catch {
+      try {
+        await Share.share({ message });
+      } catch {
         Alert.alert('Location Coordinates', message);
       }
-    } catch {
-      Alert.alert('Location Coordinates', message);
     }
   }
 
-  useEffect(() => {
-    return () => {
-      subscription.current?.remove();
-    };
-  }, []);
-
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {/* Navigation & Telemetry Header */}
+      {/* Navigation & Status Header */}
       <View style={styles.topNav}>
         <View style={styles.brandRow}>
           {router.canGoBack() && (
@@ -330,74 +312,51 @@ export default function LocationScreen() {
               <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
             </TouchableOpacity>
           )}
-          <View style={styles.brandOrb}>
-            <Ionicons name="navigate" size={14} color={Palette.accentTeal} />
-          </View>
-          <Text style={styles.brandTitle}>LIVE GNSS</Text>
+          <SafeNestBrandBadge variant="header" label="SafeNest" logoSize={24} />
         </View>
 
         <View style={styles.statusPillsRow}>
           <StatusBadge
-            label={isOnline ? 'CLOUD LINK' : 'OFFLINE'}
+            label={isOnline ? 'Online' : 'Offline'}
             variant={isOnline ? 'teal' : 'warning'}
           />
           <StatusBadge
-            label={tracking ? 'TRACKING' : 'STANDBY'}
+            label={tracking ? 'Tracking' : 'Standby'}
             variant={tracking ? 'lime' : 'neutral'}
             pulse={tracking}
           />
         </View>
       </View>
 
-      {/* Editorial Header */}
+      {/* Top-Left Screen Heading */}
       <View style={styles.editorialHeader}>
-        <Text style={styles.kicker}>SATELLITE POSITIONING</Text>
-        <Text style={styles.heading}>Live Mesh Telemetry.</Text>
-        <Text style={styles.subheading}>
-          Real-time satellite GPS tracking with encrypted bearer stream sharing for emergency safe circles.
-        </Text>
+        <Text style={styles.heading}>Live GPS</Text>
       </View>
 
-      {/* Active Live Sharing Status Banner */}
-      {activeShareId && (
-        <GlassCard variant="active" style={styles.activeShareCard}>
-          <View style={styles.activeShareHeader}>
-            <View style={styles.activeSharePill}>
-              <View style={styles.liveDot} />
-              <Text style={styles.activeShareTitle}>LIVE SATELLITE STREAM ACTIVE</Text>
+      {/* Essential Limitation / Offline Notice */}
+      {(trackingLimitation || !isOnline) && (
+        <GlassCard style={styles.limitationCard}>
+          {trackingLimitation && (
+            <View style={styles.limitationRow}>
+              <Ionicons name="information-circle" size={16} color="#B45309" />
+              <Text style={styles.limitationText}>{trackingLimitation}</Text>
+              <TouchableOpacity onPress={() => void openAppLocationSettings()} style={styles.limitationBtn}>
+                <Text style={styles.limitationBtnText}>Settings</Text>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity onPress={handleStopLiveSharing} style={styles.revokeBtn}>
-              <Text style={styles.revokeText}>Revoke Access</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.activeShareSub}>
-            Tracking Bearer ID: <Text style={styles.monoText}>{activeShareId}</Text>
-          </Text>
-          <Text style={styles.activeShareDesc}>
-            Anyone with your bearer link can view moving coordinates in real-time on web or mobile.
-          </Text>
-
-          <View style={styles.shareActions}>
-            <TacticalButton
-              label="Open Contact Portal"
-              variant="primary"
-              icon={<Ionicons name="open-outline" size={16} color="#0A0C10" />}
-              onPress={() => router.push({ pathname: '/track', params: { id: activeShareId } })}
-              style={styles.shareActionBtn}
-            />
-            <TacticalButton
-              label="Send Link via SMS"
-              variant="secondary"
-              icon={<Ionicons name="share-social-outline" size={16} color={Palette.textPrimary} />}
-              onPress={shareLocation}
-              style={styles.shareActionBtn}
-            />
-          </View>
+          )}
+          {!isOnline && (
+            <View style={styles.limitationRow}>
+              <Ionicons name="cloud-offline" size={16} color="#B45309" />
+              <Text style={styles.limitationText}>
+                Offline — updates will sync automatically when connected.
+              </Text>
+            </View>
+          )}
         </GlassCard>
       )}
 
-      {/* MAP-FIRST HERO SECTION */}
+      {/* Map Hero */}
       <View style={styles.mapContainer}>
         {Platform.OS !== 'web' && MapViewComponent && position ? (
           <MapViewComponent
@@ -420,15 +379,15 @@ export default function LocationScreen() {
               <CircleComponent
                 center={{ latitude: position.latitude, longitude: position.longitude }}
                 radius={Math.max(15, position.accuracy || 20)}
-                fillColor="rgba(0, 242, 254, 0.15)"
-                strokeColor="rgba(0, 242, 254, 0.5)"
+                fillColor="rgba(13, 148, 136, 0.14)"
+                strokeColor="rgba(13, 148, 136, 0.45)"
                 strokeWidth={1.5}
               />
             )}
             {MarkerComponent && (
               <MarkerComponent
                 coordinate={{ latitude: position.latitude, longitude: position.longitude }}
-                title="Your Position"
+                title="Your Location"
                 description={`Accuracy: ±${Math.round(position.accuracy || 10)}m`}
               >
                 <View style={styles.customPin}>
@@ -439,7 +398,6 @@ export default function LocationScreen() {
             )}
           </MapViewComponent>
         ) : (
-          /* Web & Radar Fallback Screen */
           <View style={styles.radarScreen}>
             <View style={styles.radarRing1}>
               <View style={styles.radarRing2}>
@@ -449,7 +407,7 @@ export default function LocationScreen() {
               </View>
             </View>
             <Text style={styles.radarStatus}>
-              {tracking ? '🛰️ SATELLITE MESH LOCKED' : 'GPS STANDBY'}
+              {tracking ? 'GPS Active' : 'GPS Standby'}
             </Text>
             {position && (
               <Text style={styles.radarCoords}>
@@ -459,90 +417,129 @@ export default function LocationScreen() {
           </View>
         )}
 
-        {/* Floating Map Overlays */}
+        {/* Floating Map Status & Quick Actions */}
         <View style={styles.floatingOverlayTop}>
           <View style={styles.overlayPill}>
             <Ionicons name="radio" size={12} color={tracking ? Palette.accentLime : Palette.textMuted} />
             <Text style={styles.overlayPillText}>
-              {tracking ? 'REFRESHING: 4S' : 'GNSS READY'}
+              {tracking ? 'Live' : 'Ready'}
+              {position?.accuracy ? ` · ±${Math.round(position.accuracy)}m` : ''}
             </Text>
           </View>
           {lastUpdated && (
             <View style={styles.overlayPill}>
-              <Text style={styles.overlayPillText}>PING: {lastUpdated}</Text>
+              <Text style={styles.overlayPillText}>Updated {lastUpdated}</Text>
             </View>
           )}
         </View>
 
         <View style={styles.floatingOverlayBottom}>
-          <TouchableOpacity style={styles.mapActionIcon} onPress={openInMaps}>
-            <Ionicons name="map" size={16} color={Palette.textPrimary} />
+          <TouchableOpacity style={styles.mapActionIcon} onPress={openInMaps} accessibilityLabel="Open in Maps">
+            <Ionicons name="map-outline" size={16} color={Palette.textPrimary} />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.mapActionIcon} onPress={copyCoordinates}>
+          <TouchableOpacity style={styles.mapActionIcon} onPress={copyCoordinates} accessibilityLabel="Copy Coordinates">
             <Ionicons name="copy-outline" size={16} color={Palette.textPrimary} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Main GPS Toggle Controls */}
+      {/* Essential GPS & Sharing Controls */}
       <View style={styles.controlsRow}>
         <TacticalButton
-          label={tracking ? 'Stop GPS Tracking' : 'Start Live GPS Tracking'}
+          label={tracking ? 'Pause GPS' : 'Start GPS'}
           variant={tracking ? 'secondary' : 'primary'}
-          icon={<Ionicons name={tracking ? 'pause' : 'play'} size={16} color={tracking ? Palette.textPrimary : '#0A0C10'} />}
-          onPress={tracking ? stopTracking : startTracking}
+          icon={<Ionicons name={tracking ? 'pause' : 'play'} size={16} color={tracking ? Palette.textPrimary : '#FFFFFF'} />}
+          onPress={tracking ? () => void stopTracking() : () => void startTracking(true)}
           loading={loading}
-          style={styles.primaryControlBtn}
-        />
-        <TacticalButton
-          label={activeShareId ? 'Manage Stream' : 'Share Live Stream'}
-          variant="glass"
-          icon={<Ionicons name="cloud-upload-outline" size={16} color={Palette.accentTeal} />}
-          onPress={handleStartLiveSharing}
-          loading={sharingLoading}
           style={styles.secondaryControlBtn}
         />
+        <TacticalButton
+          label={activeShareId ? 'Stop Sharing' : 'Share Live Location'}
+          variant={activeShareId ? 'coral' : 'glass'}
+          icon={<Ionicons name={activeShareId ? 'stop-circle-outline' : 'share-social-outline'} size={16} color={activeShareId ? '#FFFFFF' : Palette.accentTeal} />}
+          onPress={activeShareId ? () => void handleStopLiveSharing() : handleStartLiveSharing}
+          loading={sharingLoading}
+          style={styles.primaryControlBtn}
+        />
       </View>
 
-      {/* High-Precision Telemetry Readout Deck */}
-      <View style={styles.telemetryGridHeader}>
-        <Text style={styles.gridSectionTitle}>GNSS TELEMETRY CHIPS</Text>
-        <Text style={styles.gridSectionMeta}>{position ? 'CALIBRATED' : 'WAITING'}</Text>
-      </View>
+      {tracking && (
+        <Text style={styles.modeCaption}>
+          {backgroundActive
+            ? 'Background location active.'
+            : 'Keep app open unless "Allow all the time" is enabled.'}
+        </Text>
+      )}
 
+      {/* Active Live Sharing Card */}
+      {activeShareId && (
+        <GlassCard variant="active" style={styles.activeShareCard}>
+          <View style={styles.activeShareHeader}>
+            <View style={styles.activeSharePill}>
+              <View style={styles.liveDot} />
+              <Text style={styles.activeShareTitle}>LIVE SHARING ACTIVE</Text>
+            </View>
+            <TouchableOpacity onPress={handleStopLiveSharing} style={styles.revokeBtn}>
+              <Text style={styles.revokeText}>Stop Sharing</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.activeShareSub}>
+            Share ID: <Text style={styles.monoText}>{activeShareId}</Text>
+          </Text>
+
+          <View style={styles.shareActions}>
+            <TacticalButton
+              label="Open Live View"
+              variant="primary"
+              icon={<Ionicons name="open-outline" size={16} color="#FFFFFF" />}
+              onPress={() => router.push({ pathname: '/track', params: { id: activeShareId } })}
+              style={styles.shareActionBtn}
+            />
+            <TacticalButton
+              label="Send Link"
+              variant="secondary"
+              icon={<Ionicons name="share-social-outline" size={16} color={Palette.textPrimary} />}
+              onPress={shareLocation}
+              style={styles.shareActionBtn}
+            />
+          </View>
+        </GlassCard>
+      )}
+
+      {/* Concise Status Summary */}
       <View style={styles.telemetryGrid}>
         <GlassCard style={styles.telemetryCard}>
-          <Text style={styles.chipLabel}>LATITUDE</Text>
-          <Text style={styles.chipValue}>{position ? position.latitude.toFixed(6) : '—'}</Text>
-        </GlassCard>
-
-        <GlassCard style={styles.telemetryCard}>
-          <Text style={styles.chipLabel}>LONGITUDE</Text>
-          <Text style={styles.chipValue}>{position ? position.longitude.toFixed(6) : '—'}</Text>
+          <Text style={styles.chipLabel}>STATUS</Text>
+          <Text style={[styles.chipValue, { color: tracking ? Palette.accentLime : Palette.textPrimary }]}>
+            {tracking ? (backgroundActive ? 'Background' : 'Active') : position ? 'Ready' : 'Waiting'}
+          </Text>
         </GlassCard>
 
         <GlassCard style={styles.telemetryCard}>
           <Text style={styles.chipLabel}>ACCURACY</Text>
           <Text style={[styles.chipValue, { color: Palette.accentTeal }]}>
-            {position?.accuracy ? `±${Math.round(position.accuracy)}m` : 'Balanced'}
+            {position?.accuracy ? `±${Math.round(position.accuracy)}m` : '—'}
           </Text>
         </GlassCard>
 
         <GlassCard style={styles.telemetryCard}>
-          <Text style={styles.chipLabel}>VELOCITY / SPEED</Text>
-          <Text style={styles.chipValue}>
-            {position?.speed && position.speed > 0
-              ? `${(position.speed * 3.6).toFixed(1)} km/h`
-              : 'Stationary'}
+          <Text style={styles.chipLabel}>LAST UPDATE</Text>
+          <Text style={styles.chipValue}>{lastUpdated || '—'}</Text>
+        </GlassCard>
+
+        <GlassCard style={styles.telemetryCard}>
+          <Text style={styles.chipLabel}>COORDINATES</Text>
+          <Text style={styles.chipValue} numberOfLines={1}>
+            {position ? `${position.latitude.toFixed(4)}, ${position.longitude.toFixed(4)}` : '—'}
           </Text>
         </GlassCard>
       </View>
 
-      {/* Quick Action Matrix */}
+      {/* Quick Actions */}
       <View style={styles.actionPillRow}>
         <TouchableOpacity style={styles.pillAction} onPress={openInMaps}>
           <Ionicons name="open-outline" size={15} color={Palette.accentLime} />
-          <Text style={styles.pillActionText}>Open Google Maps</Text>
+          <Text style={styles.pillActionText}>Open Maps</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.pillAction} onPress={copyCoordinates}>
@@ -581,7 +578,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: Palette.accentTealSoft,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.25)',
+    borderColor: 'rgba(13, 148, 136, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -603,10 +600,15 @@ const styles = StyleSheet.create({
   },
   statusPillsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
     gap: 6,
+    flexShrink: 1,
   },
   editorialHeader: {
-    marginBottom: Spacing.four,
+    alignItems: 'flex-start',
+    width: '100%',
+    marginBottom: Spacing.three,
   },
   kicker: {
     color: Palette.accentTeal,
@@ -617,10 +619,11 @@ const styles = StyleSheet.create({
   },
   heading: {
     color: Palette.textPrimary,
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: '800',
+    lineHeight: 36,
     letterSpacing: -0.5,
-    marginBottom: 6,
+    textAlign: 'left',
   },
   subheading: {
     color: Palette.textSecondary,
@@ -628,6 +631,43 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 
+  limitationCard: {
+    marginBottom: Spacing.three,
+    backgroundColor: 'rgba(217, 119, 6, 0.08)',
+    borderColor: 'rgba(217, 119, 6, 0.28)',
+    gap: 8,
+  },
+  limitationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  limitationText: {
+    flex: 1,
+    color: '#92400E',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  limitationBtn: {
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.bgSurface,
+    borderWidth: 1,
+    borderColor: Palette.borderGlass,
+  },
+  limitationBtnText: {
+    color: Palette.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  modeCaption: {
+    color: Palette.textSecondary,
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: -Spacing.two,
+    marginBottom: Spacing.three,
+  },
   // Active Share Banner
   activeShareCard: {
     marginBottom: Spacing.four,
@@ -695,7 +735,7 @@ const styles = StyleSheet.create({
   // MAP-FIRST CONTAINER
   mapContainer: {
     width: '100%',
-    height: 310,
+    height: 360,
     borderRadius: Radius.xl,
     overflow: 'hidden',
     borderWidth: 1,
@@ -716,7 +756,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(0, 242, 254, 0.3)',
+    backgroundColor: 'rgba(13, 148, 136, 0.28)',
     position: 'absolute',
   },
   pinInnerCore: {
@@ -740,7 +780,7 @@ const styles = StyleSheet.create({
     height: 140,
     borderRadius: 70,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.2)',
+    borderColor: 'rgba(13, 148, 136, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -749,10 +789,10 @@ const styles = StyleSheet.create({
     height: 90,
     borderRadius: 45,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.4)',
+    borderColor: 'rgba(13, 148, 136, 0.40)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0, 242, 254, 0.05)',
+    backgroundColor: 'rgba(13, 148, 136, 0.06)',
   },
   radarCenterPin: {
     width: 40,

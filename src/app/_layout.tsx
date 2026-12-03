@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 
 import { Palette } from '@/constants/theme';
 import { ensureAuthenticatedUser } from '@/lib/firebase';
+import '@/lib/location-tracking';
 
 const CustomLifestyleTheme = {
   ...DefaultTheme,

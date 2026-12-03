@@ -12,28 +12,42 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
 import { OnboardingModal } from '@/components/ui/onboarding-modal';
 import {
+  openAppLocationSettings,
+  startUnifiedTracking,
+  stopUnifiedTracking,
+  subscribeToLocationUpdates,
+} from '@/lib/location-tracking';
+import {
+  AlertDispatchRecord,
+  buildEmergencyAlertMessage,
+  buildManualSmsUri,
+  buildTrackingUrl,
+  dispatchEmergencyAlert,
+  filterSelectedContacts,
+  getActiveJourneyDetailsForEmergency,
+  getActiveShareId,
+  getActiveSosRecord,
+  JourneyPublicInfo,
+  saveActiveSosRecord,
   startLiveSharing,
   stopLiveSharing,
+  subscribeToAlertDispatch,
   subscribeToConnectionStatus,
-  updateLiveLocation,
+  syncContactsToCloud,
+  TrustedContact,
 } from '@/lib/safety-service';
-
-type TrustedContact = {
-  id: string;
-  name: string;
-  phone: string;
-};
+import { ensureAuthenticatedUser } from '@/lib/firebase';
 
 const STORAGE_KEY = 'safenest_trusted_contacts';
 const COUNTDOWN_SECONDS = 5;
@@ -61,22 +75,93 @@ export default function HomeScreen() {
   const [sosShareId, setSosShareId] = useState<string | null>(null);
   const [sosCloudSynced, setSosCloudSynced] = useState(false);
   const [sosTimestamp, setSosTimestamp] = useState<string | null>(null);
+  const [sosLastUpdatedAt, setSosLastUpdatedAt] = useState<number | null>(null);
+  const [sosJourney, setSosJourney] = useState<JourneyPublicInfo | null>(null);
+  const [sosLimitation, setSosLimitation] = useState<string | null>(null);
+  const [sosLocationError, setSosLocationError] = useState<string | null>(null);
+  const [sosDispatch, setSosDispatch] = useState<AlertDispatchRecord | null>(null);
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [emergencyModalVisible, setEmergencyModalVisible] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
 
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const locationWatcherRef = useRef<Location.LocationSubscription | null>(null);
+  const locationUnsubRef = useRef<(() => void) | null>(null);
+  const dispatchUnsubRef = useRef<(() => void) | null>(null);
   const sosShareIdRef = useRef<string | null>(null);
 
   // Monitor online / offline connection status
   useEffect(() => {
     const unsubscribe = subscribeToConnectionStatus((online) => {
       setIsOnline(online);
+      if (online && sosShareIdRef.current) {
+        setSosCloudSynced(true);
+      }
     });
     return () => {
       unsubscribe();
     };
+  }, []);
+
+  // Restore active SOS session if screen remounts while emergency is active
+  useEffect(() => {
+    async function restoreActiveSos() {
+      try {
+        const [savedSos, sosId] = await Promise.all([
+          getActiveSosRecord(),
+          getActiveShareId('sos'),
+        ]);
+        const resolvedId = savedSos?.shareId || sosId;
+        if (!resolvedId) return;
+
+        sosShareIdRef.current = resolvedId;
+        setSosShareId(resolvedId);
+        setSosActive(true);
+        setSosCloudSynced(savedSos?.cloudSynced ?? false);
+        setSosTimestamp(savedSos?.timestampLabel ?? 'Active');
+        if (savedSos?.journey) {
+          setSosJourney(savedSos.journey);
+        } else {
+          const fallbackJourney = await getActiveJourneyDetailsForEmergency();
+          if (fallbackJourney) setSosJourney(fallbackJourney);
+        }
+
+        const trackResult = await startUnifiedTracking('sos', {
+          featureName: 'Emergency SOS',
+          promptForBackground: false,
+          silent: true,
+          preferFastInitialFix: true,
+        });
+        if (trackResult.coords) {
+          setSosLocation({
+            latitude: trackResult.coords.latitude,
+            longitude: trackResult.coords.longitude,
+            accuracy: trackResult.coords.accuracy,
+          });
+          setSosLastUpdatedAt(trackResult.coords.timestamp ?? Date.now());
+        }
+        setSosLimitation(trackResult.limitationMessage);
+
+        locationUnsubRef.current?.();
+        locationUnsubRef.current = subscribeToLocationUpdates((next) => {
+          setSosLocation({
+            latitude: next.latitude,
+            longitude: next.longitude,
+            accuracy: next.accuracy,
+          });
+          setSosLastUpdatedAt(next.timestamp ?? Date.now());
+        });
+
+        if (savedSos?.dispatchId) {
+          dispatchUnsubRef.current?.();
+          dispatchUnsubRef.current = subscribeToAlertDispatch(savedSos.dispatchId, (updated) => {
+            if (updated) setSosDispatch(updated);
+          });
+        }
+      } catch {
+        // Ignore restore errors
+      }
+    }
+    void restoreActiveSos();
   }, []);
 
   // Shortcut / Voice trigger support (e.g. safenest://?trigger=sos)
@@ -102,13 +187,14 @@ export default function HomeScreen() {
     loadContacts();
   }, []);
 
-  // Cleanup timers and watchers on unmount
+  // Cleanup UI timers and listener subscriptions on unmount (keep unified background tracking alive if SOS active)
   useEffect(() => {
     return () => {
       if (countdownIntervalRef.current) {
         clearInterval(countdownIntervalRef.current);
       }
-      locationWatcherRef.current?.remove();
+      locationUnsubRef.current?.();
+      dispatchUnsubRef.current?.();
     };
   }, []);
 
@@ -178,103 +264,164 @@ export default function HomeScreen() {
 
   // Activate SOS
   async function activateSOS() {
+    const startedAt = Date.now();
+    const timestampLabel = new Date(startedAt).toLocaleTimeString();
     setSosActive(true);
-    setSosTimestamp(new Date().toLocaleTimeString());
+    setSosTimestamp(timestampLabel);
+    setSosLocationError(null);
+    setSosLimitation(null);
+    setSosDispatch(null);
     triggerVibration([0, 500, 200, 500, 200, 500]);
 
+    // Load latest contacts first so selected recipients are dispatched automatically
+    let currentContacts = contacts;
     try {
-      let permission = await Location.getForegroundPermissionsAsync();
-      if (!permission.granted) {
-        permission = await Location.requestForegroundPermissionsAsync();
+      const saved = await SecureStore.getItemAsync(STORAGE_KEY);
+      if (saved) {
+        currentContacts = JSON.parse(saved) as TrustedContact[];
+        setContacts(currentContacts);
       }
-      if (permission.granted) {
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
+    } catch {
+      // Fallback to in-memory contacts
+    }
+    const selectedContacts = filterSelectedContacts(currentContacts);
+    const activeJourneyInfo = await getActiveJourneyDetailsForEmergency();
+    setSosJourney(activeJourneyInfo);
+
+    try {
+      // Never block SOS live sharing on background-permission Settings modals
+      const result = await startUnifiedTracking('sos', {
+        featureName: 'Emergency SOS',
+        promptForBackground: false,
+        preferFastInitialFix: true,
+      });
+
+      if (result.started && result.coords) {
+        setSosLocation({
+          latitude: result.coords.latitude,
+          longitude: result.coords.longitude,
+          accuracy: result.coords.accuracy,
+        });
+        setSosLastUpdatedAt(result.coords.timestamp ?? Date.now());
+        setSosLimitation(result.limitationMessage);
+
+        // Subscribe UI immediately to high-accuracy GNSS updates
+        locationUnsubRef.current?.();
+        locationUnsubRef.current = subscribeToLocationUpdates((next) => {
+          setSosLocation({
+            latitude: next.latitude,
+            longitude: next.longitude,
+            accuracy: next.accuracy,
+          });
+          setSosLastUpdatedAt(next.timestamp ?? Date.now());
         });
 
-        const initialCoords = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        };
-        setSosLocation(initialCoords);
-
-        // Push real-time SOS session to Firebase Realtime Database
+        // Push real-time SOS session to Firebase Realtime Database immediately
         try {
+          if (currentContacts.length > 0) {
+            try {
+              const uid = await ensureAuthenticatedUser();
+              await syncContactsToCloud(uid, currentContacts);
+            } catch {
+              // Best effort sync when offline
+            }
+          }
+
           const { shareId, cloudSynced } = await startLiveSharing({
-            initialCoords,
+            initialCoords: result.coords,
             isSOS: true,
-            note: 'EMERGENCY SOS DISPATCHED',
+            note: activeJourneyInfo?.destination
+              ? `EMERGENCY SOS — ${activeJourneyInfo.destination}`
+              : 'EMERGENCY SOS DISPATCHED',
             durationMinutes: 120,
+            ...(activeJourneyInfo ? { journey: activeJourneyInfo } : {}),
+            consumer: 'sos',
           });
           setSosShareId(shareId);
           setSosCloudSynced(cloudSynced);
           sosShareIdRef.current = shareId;
+
+          await saveActiveSosRecord({
+            shareId,
+            startedAt,
+            timestampLabel,
+            cloudSynced,
+            ...(activeJourneyInfo ? { journey: activeJourneyInfo } : {}),
+          });
+
+          // Automatically trigger backend emergency notification dispatch with honest delivery tracking
+          if (selectedContacts.length > 0) {
+            const dispatchRecord = await dispatchEmergencyAlert({
+              shareId,
+              type: 'sos',
+              idempotencyKey: `sos:${shareId}`,
+              contacts: selectedContacts,
+              coords: result.coords,
+              journey: activeJourneyInfo,
+            });
+            setSosDispatch(dispatchRecord);
+            await saveActiveSosRecord({
+              shareId,
+              startedAt,
+              timestampLabel,
+              cloudSynced,
+              dispatchId: dispatchRecord.id,
+              ...(activeJourneyInfo ? { journey: activeJourneyInfo } : {}),
+            });
+            dispatchUnsubRef.current?.();
+            dispatchUnsubRef.current = subscribeToAlertDispatch(dispatchRecord.id, (updated) => {
+              if (updated) setSosDispatch(updated);
+            });
+          }
         } catch {
           setSosCloudSynced(false);
         }
-
-        // Live stream updates to Firebase as long as SOS is active
-        locationWatcherRef.current?.remove();
-        locationWatcherRef.current = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.Balanced,
-            timeInterval: 4000,
-            distanceInterval: 4,
-          },
-          (next) => {
-            const nextCoords = {
-              latitude: next.coords.latitude,
-              longitude: next.coords.longitude,
-              accuracy: next.coords.accuracy,
-            };
-            setSosLocation(nextCoords);
-            if (sosShareIdRef.current) {
-              void updateLiveLocation(sosShareIdRef.current, nextCoords);
-            }
-          }
+      } else {
+        setSosLocationError(
+          result.limitationMessage ??
+            'Location permission or GPS is disabled. Emergency calls still work, but live coordinates cannot be shared.'
         );
       }
     } catch {
-      // Handled quietly
-    }
-
-    // Refresh contacts from storage
-    try {
-      const saved = await SecureStore.getItemAsync(STORAGE_KEY);
-      if (saved) {
-        setContacts(JSON.parse(saved) as TrustedContact[]);
-      }
-    } catch {
-      // Fallback
+      setSosLocationError('Could not initialize GPS tracking. Emergency calls are still available.');
     }
   }
 
-  // Deactivate SOS
+  // Deactivate SOS and revoke live tracking link
   function handleDeactivateSOS() {
     Alert.alert(
-      'Deactivate Emergency SOS?',
-      'Are you sure you want to deactivate the emergency alert?',
+      'Cancel SOS & Revoke Tracking Link?',
+      'This will stop emergency GPS tracking, immediately revoke the live tracking link so recipients can no longer view your location, and return SafeNest to standby.',
       [
         { text: 'Keep Active', style: 'cancel' },
         {
-          text: 'I Am Safe (Deactivate)',
+          text: 'I Am Safe (Revoke & Stop)',
           style: 'destructive',
           onPress: async () => {
-            locationWatcherRef.current?.remove();
-            locationWatcherRef.current = null;
+            locationUnsubRef.current?.();
+            locationUnsubRef.current = null;
+            dispatchUnsubRef.current?.();
+            dispatchUnsubRef.current = null;
+            await stopUnifiedTracking('sos');
+            await saveActiveSosRecord(null);
 
             if (sosShareIdRef.current) {
-              await stopLiveSharing(sosShareIdRef.current, 'resolved');
+              await stopLiveSharing(sosShareIdRef.current, 'revoked');
               sosShareIdRef.current = null;
               setSosShareId(null);
             }
 
             setSosActive(false);
+            setSosCloudSynced(false);
             setSosLocation(null);
             setSosTimestamp(null);
+            setSosLastUpdatedAt(null);
+            setSosJourney(null);
+            setSosLimitation(null);
+            setSosLocationError(null);
+            setSosDispatch(null);
             triggerVibration(200);
-            Alert.alert('SOS Deactivated', 'SafeNest has returned to ready state.');
+            Alert.alert('SOS Cancelled & Link Revoked', 'Live coordinates were purged and SafeNest returned to ready state.');
           },
         },
       ]
@@ -285,44 +432,39 @@ export default function HomeScreen() {
   async function callNumber(phone: string) {
     const url = `tel:` + phone;
     try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert('Calling Unavailable', 'Cannot place calls directly on this device: ' + phone);
-      }
+      await Linking.openURL(url);
     } catch {
-      Alert.alert('Error', 'Could not initiate call to ' + phone);
+      Alert.alert('Calling Unavailable', 'Cannot place calls directly on this device: ' + phone);
     }
   }
 
-  // Share Coordinates via SMS/Messaging
+  // Manual SMS fallback pre-addressed to all selected contacts
   async function shareCoordinates() {
-    if (!sosLocation) {
-      Alert.alert('Location Pending', 'Location is still being acquired. Please try in a moment.');
-      return;
-    }
-
-    const liveLink = sosShareId ? '\nLive Tracking Stream: https://safenest-98008.firebaseapp.com/track?id=' + sosShareId : '';
-    const mapUrl = 'https://maps.google.com/?q=' + sosLocation.latitude + ',' + sosLocation.longitude;
-    const message = 'EMERGENCY (SafeNest SOS): I need help. My current location is: Lat ' + sosLocation.latitude.toFixed(5) + ', Long ' + sosLocation.longitude.toFixed(5) + '.' + liveLink + '\nGoogle Maps: ' + mapUrl;
-    const smsUrl = 'sms:?body=' + encodeURIComponent(message);
+    const selectedContacts = filterSelectedContacts(contacts);
+    const trackingUrl = sosShareId ? buildTrackingUrl(sosShareId) : undefined;
+    const message = buildEmergencyAlertMessage({
+      type: 'sos',
+      trackingUrl,
+      coords: sosLocation,
+      timestamp: sosLastUpdatedAt ?? Date.now(),
+      journey: sosJourney,
+    });
+    const smsUrl = buildManualSmsUri(selectedContacts, message);
 
     try {
-      const canOpen = await Linking.canOpenURL(smsUrl);
-      if (canOpen) {
-        await Linking.openURL(smsUrl);
-      } else {
-        Alert.alert('Simulated Alert Message', message);
-      }
+      await Linking.openURL(smsUrl);
     } catch {
-      Alert.alert('Simulated Alert Message', message);
+      try {
+        await Share.share({ message });
+      } catch {
+        Alert.alert('Manual SOS Message', message);
+      }
     }
   }
 
   function copyTrackingLink() {
     if (sosShareId) {
-      const url = 'https://safenest-98008.firebaseapp.com/track?id=' + sosShareId;
+      const url = buildTrackingUrl(sosShareId);
       void Share.share({ message: 'SafeNest Live Tracking: ' + url, url });
     }
   }
@@ -332,19 +474,19 @@ export default function HomeScreen() {
       <OnboardingModal />
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Top Navigation & Telemetry Bar */}
+        {/* Top Navigation & Connectivity Bar */}
         <View style={styles.topNav}>
-          <View style={styles.brandGroup}>
-            <View style={styles.brandIconOrb}>
-              <Ionicons name="shield" size={16} color={Palette.accentLime} />
-            </View>
-            <Text style={styles.brandTitle}>SAFENEST</Text>
-          </View>
+          <SafeNestBrandBadge
+            variant="header"
+            label="SafeNest"
+            logoSize={30}
+            style={styles.homeBrandBadge}
+          />
 
           <View style={styles.topActions}>
             <StatusBadge
-              label={isOnline ? 'SATELLITE ACTIVE' : 'LOCAL CACHE'}
-              variant={isOnline ? 'teal' : 'warning'}
+              label={isOnline ? 'Online' : 'Offline'}
+              variant={isOnline ? 'lime' : 'warning'}
               pulse={isOnline}
             />
             <TouchableOpacity
@@ -359,17 +501,14 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* Editorial Title Section */}
+        {/* Welcoming Header */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.kicker}>COMMAND CONSOLE</Text>
           <Text style={styles.heroTitle}>
-            {sosActive ? 'Emergency Protocol\nEngaged.' : 'Autonomous\nPersonal Safety.'}
+            {sosActive ? 'SOS Alert Active' : 'Stay safe.'}
           </Text>
-          <Text style={styles.heroSubtitle}>
-            {sosActive
-              ? 'Telemetry broadcast active since ' + (sosTimestamp ?? 'now') + '. Safe circle notified.'
-              : 'Safe circle vigilant • 5s rapid dispatch ready.'}
-          </Text>
+          {sosActive && sosTimestamp ? (
+            <Text style={styles.heroSubtitle}>Started at {sosTimestamp}</Text>
+          ) : null}
         </View>
 
         {/* Active Emergency SOS Banner (when triggered) */}
@@ -378,31 +517,39 @@ export default function HomeScreen() {
             <View style={styles.sosCardHeader}>
               <View style={styles.sosPulseBadge}>
                 <View style={styles.pulseDot} />
-                <Text style={styles.sosCardTitle}>ACTIVE EMERGENCY BROADCAST</Text>
+                <Text style={styles.sosCardTitle}>SOS ACTIVE</Text>
               </View>
               <StatusBadge
-                label={sosCloudSynced ? 'CLOUD SYNCED' : 'LOCAL ONLY'}
-                variant={sosCloudSynced ? 'lime' : 'warning'}
+                label={
+                  sosShareId
+                    ? sosCloudSynced
+                      ? 'GPS LIVE IN CLOUD'
+                      : 'GPS QUEUED OFFLINE'
+                    : sosLocationError
+                    ? 'GPS BLOCKED'
+                    : 'STARTING GPS...'
+                }
+                variant={sosShareId && sosCloudSynced ? 'lime' : sosLocationError ? 'coral' : 'warning'}
               />
             </View>
 
             {sosShareId && (
               <View style={styles.sessionLinkBox}>
                 <View style={styles.sessionLinkMeta}>
-                  <Text style={styles.sessionLinkLabel}>BEARER STREAM ID</Text>
-                  <Text style={styles.sessionIdText}>{sosShareId}</Text>
+                  <Text style={styles.sessionLinkLabel}>LIVE TRACKING LINK</Text>
+                  <Text style={styles.sessionIdText}>{buildTrackingUrl(sosShareId)}</Text>
                 </View>
                 <View style={styles.sessionLinkButtons}>
                   <TouchableOpacity style={styles.miniBtn} onPress={copyTrackingLink}>
-                    <Ionicons name="copy-outline" size={14} color={Palette.textPrimary} />
-                    <Text style={styles.miniBtnText}>Copy Link</Text>
+                    <Ionicons name="share-outline" size={14} color={Palette.textPrimary} />
+                    <Text style={styles.miniBtnText}>Share Link</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.miniBtn, styles.miniBtnPrimary]}
                     onPress={() => router.push({ pathname: '/track', params: { id: sosShareId } })}
                   >
                     <Ionicons name="open-outline" size={14} color={Palette.accentLime} />
-                    <Text style={[styles.miniBtnText, { color: Palette.accentLime }]}>Open Portal</Text>
+                    <Text style={[styles.miniBtnText, { color: Palette.accentLime }]}>Live View</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -412,27 +559,80 @@ export default function HomeScreen() {
               <View style={styles.telemetryStrip}>
                 <Ionicons name="navigate-circle" size={18} color={Palette.accentTeal} />
                 <Text style={styles.telemetryText}>
-                  Lat {sosLocation.latitude.toFixed(5)}, Long {sosLocation.longitude.toFixed(5)} (±{Math.round(sosLocation.accuracy || 10)}m)
+                  {sosLocation.latitude.toFixed(5)}, {sosLocation.longitude.toFixed(5)} (±{Math.round(sosLocation.accuracy || 10)}m)
+                  {sosLastUpdatedAt ? ` · Updated ${new Date(sosLastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}
                 </Text>
               </View>
+            ) : sosLocationError ? (
+              <View style={styles.locationWarningBox}>
+                <Text style={styles.noContactsWarning}>{sosLocationError}</Text>
+                <TouchableOpacity onPress={() => void openAppLocationSettings()} style={styles.settingsRecoverBtn}>
+                  <Text style={styles.settingsRecoverText}>Open Settings</Text>
+                </TouchableOpacity>
+              </View>
             ) : (
-              <Text style={styles.acquiringText}>📍 Acquiring high-precision GPS lock...</Text>
+              <Text style={styles.acquiringText}>Acquiring GPS location...</Text>
             )}
 
-            {/* Dispatched Circle Checklist */}
+            {sosLimitation && !sosLocationError && (
+              <Text style={styles.limitationNote}>{sosLimitation}</Text>
+            )}
+
+            {sosJourney && (
+              <View style={styles.sessionLinkBox}>
+                <Text style={styles.sessionLinkLabel}>INCLUDED TRIP & VEHICLE DETAILS</Text>
+                {sosJourney.destination ? (
+                  <Text style={styles.contactDispatchPhone}>Destination: {sosJourney.destination}</Text>
+                ) : null}
+                {(sosJourney.vehiclePlate || sosJourney.vehicleModel) ? (
+                  <Text style={styles.contactDispatchPhone}>
+                    Vehicle: {[sosJourney.vehiclePlate, sosJourney.vehicleModel].filter(Boolean).join(' • ')}
+                  </Text>
+                ) : null}
+                {(sosJourney.driverName || sosJourney.driverPhone) ? (
+                  <Text style={styles.contactDispatchPhone}>
+                    Driver: {[sosJourney.driverName, sosJourney.driverPhone].filter(Boolean).join(' · ')}
+                  </Text>
+                ) : null}
+                {sosJourney.rideReference ? (
+                  <Text style={styles.contactDispatchPhone}>Ride Ref: {sosJourney.rideReference}</Text>
+                ) : null}
+              </View>
+            )}
+
+            {/* Selected Contacts & Delivery Status (no unconfirmed/failed badges) */}
             <View style={styles.dispatchChecklist}>
-              <Text style={styles.dispatchTitle}>DISPATCHED SAFE CIRCLE</Text>
-              {contacts.length > 0 ? (
-                contacts.map((c) => (
-                  <View key={c.id} style={styles.contactDispatchItem}>
-                    <Ionicons name="checkmark-circle" size={16} color={Palette.accentLime} />
-                    <Text style={styles.contactDispatchName}>{c.name}</Text>
-                    <Text style={styles.contactDispatchPhone}>{c.phone}</Text>
-                  </View>
-                ))
+              <Text style={styles.dispatchTitle}>EMERGENCY CONTACTS</Text>
+              {filterSelectedContacts(contacts).length > 0 ? (
+                filterSelectedContacts(contacts).map((c) => {
+                  const rState = sosDispatch?.recipients?.[c.id];
+                  const delivered = rState?.status === 'delivered';
+
+                  return (
+                    <View key={c.id} style={styles.contactDispatchItem}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.contactDispatchName}>{c.name}</Text>
+                        <Text style={styles.contactDispatchPhone}>{c.phone}</Text>
+                      </View>
+                      {delivered ? (
+                        <StatusBadge label="DELIVERED" variant="lime" />
+                      ) : null}
+                    </View>
+                  );
+                })
               ) : (
                 <Text style={styles.noContactsWarning}>
-                  ⚠️ No trusted contacts added yet. Tap Safe Circle below to register contacts.
+                  No selected emergency contacts. Open Safe Circle to select contacts for SOS alerts.
+                </Text>
+              )}
+
+              {(sosDispatch?.overallStatus === 'provider_unconfigured' ||
+                sosDispatch?.overallStatus === 'failed' ||
+                !isOnline) && (
+                <Text style={styles.limitationNote}>
+                  {sosDispatch?.overallStatus === 'provider_unconfigured'
+                    ? 'Automated SMS backend is not deployed/configured. Tap "Send Manual SMS" below to send the full alert via your device.'
+                    : 'Automated SMS delivery unavailable or device is offline. Tap "Send Manual SMS" below to message contacts directly.'}
                 </Text>
               )}
             </View>
@@ -447,7 +647,7 @@ export default function HomeScreen() {
                 style={styles.sosActionBtn}
               />
               <TacticalButton
-                label="Send SMS"
+                label="Send Manual SMS"
                 variant="secondary"
                 icon={<Ionicons name="chatbubble-ellipses" size={16} color={Palette.textPrimary} />}
                 onPress={shareCoordinates}
@@ -456,168 +656,129 @@ export default function HomeScreen() {
             </View>
 
             <TacticalButton
-              label="I AM SAFE — DEACTIVATE SOS"
-              variant="secondary"
-              icon={<Ionicons name="shield-checkmark" size={16} color={Palette.accentLime} />}
+              label="Cancel SOS & Stop Sharing"
+              variant="ghost"
+              icon={<Ionicons name="close-circle-outline" size={16} color={Palette.accentCoral} />}
               onPress={handleDeactivateSOS}
               style={styles.deactivateBtn}
             />
           </GlassCard>
         )}
 
-        {/* Tactile SOS Trigger Hub */}
-        <View style={styles.sosHubSection}>
-          <View style={[styles.radarOuterRing, sosActive && styles.radarOuterRingActive]}>
-            <View style={[styles.radarMidRing, sosActive && styles.radarMidRingActive]}>
-              <TouchableOpacity
-                style={[styles.sosButtonCore, sosActive && styles.sosButtonCoreActive]}
-                onPress={sosActive ? handleDeactivateSOS : handleStartSOS}
-                activeOpacity={0.88}
-                accessible={true}
-                accessibilityRole="button"
-                accessibilityLabel={sosActive ? 'Stop Emergency SOS' : 'Trigger Emergency SOS'}
-                accessibilityHint="Starts 5 second emergency countdown with cancellation window"
-              >
-                <Ionicons
-                  name={sosActive ? 'stop-circle' : 'shield-sharp'}
-                  size={38}
-                  color={sosActive ? '#FFFFFF' : Palette.accentCoral}
-                />
-                <Text style={[styles.sosButtonLabel, sosActive && styles.sosButtonLabelActive]}>
-                  {sosActive ? 'DEACTIVATE' : 'SOS'}
-                </Text>
-                <Text style={styles.sosSubLabel}>
-                  {sosActive ? 'TAP WHEN SAFE' : '5S DISPATCH'}
-                </Text>
-              </TouchableOpacity>
+        {/* Tactile SOS Trigger Hub (hidden while SOS active to avoid oversized red stop button) */}
+        {!sosActive && (
+          <View style={styles.sosHubSection}>
+            <Text style={styles.sosPrompt}>Tap SOS if you need immediate help.</Text>
+            <View style={styles.radarOuterRing}>
+              <View style={styles.radarMidRing}>
+                <TouchableOpacity
+                  style={styles.sosButtonCore}
+                  onPress={handleStartSOS}
+                  activeOpacity={0.88}
+                  accessible={true}
+                  accessibilityRole="button"
+                  accessibilityLabel="Trigger Emergency SOS"
+                  accessibilityHint="Starts 5 second emergency countdown with cancellation window"
+                >
+                  <Ionicons name="shield-sharp" size={42} color={Palette.accentCoral} />
+                  <Text style={styles.sosButtonLabel}>SOS</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
-          <Text style={styles.sosInstruction}>
-            {sosActive
-              ? 'Telemetry streaming live to cloud and emergency contacts.'
-              : 'Tap to initiate instant 5s dispatch countdown with safe cancel window.'}
-          </Text>
-        </View>
+        )}
 
-        {/* Live Safety Deck (Quick Telemetry Widgets) */}
+        {/* Quick Tools */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>DEFENSE SENTINELS</Text>
-          <Text style={styles.sectionMeta}>REAL-TIME</Text>
+          <Text style={styles.sectionHeading}>Quick Tools</Text>
         </View>
 
         <View style={styles.deckRow}>
-          {/* Live GPS Telemetry Widget */}
           <GlassCard style={styles.deckWidget}>
-            <TouchableOpacity onPress={() => router.push('/location')} activeOpacity={0.85}>
+            <TouchableOpacity onPress={() => router.push('/location')} activeOpacity={0.85} style={styles.widgetTouch}>
               <View style={styles.widgetTop}>
                 <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentTealSoft }]}>
-                  <Ionicons name="navigate" size={18} color={Palette.accentTeal} />
+                  <Ionicons name="navigate" size={20} color={Palette.accentTeal} />
                 </View>
-                <StatusBadge label="LIVE" variant="teal" />
+                <Ionicons name="chevron-forward" size={16} color={Palette.textMuted} />
               </View>
-              <Text style={styles.widgetTitle}>Satellite GPS</Text>
-              <Text style={styles.widgetDesc}>High-precision telemetry & bearer sharing</Text>
-              <View style={styles.widgetFooter}>
-                <Text style={styles.widgetActionText}>View Live Map</Text>
-                <Ionicons name="arrow-forward" size={14} color={Palette.accentTeal} />
-              </View>
+              <Text style={styles.widgetTitle}>Live GPS</Text>
             </TouchableOpacity>
           </GlassCard>
 
-          {/* Safe Arrival Timer Widget */}
           <GlassCard style={styles.deckWidget}>
-            <TouchableOpacity onPress={() => router.push('/timer')} activeOpacity={0.85}>
+            <TouchableOpacity onPress={() => router.push('/timer')} activeOpacity={0.85} style={styles.widgetTouch}>
               <View style={styles.widgetTop}>
                 <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentLimeSoft }]}>
-                  <Ionicons name="timer" size={18} color={Palette.accentLime} />
+                  <Ionicons name="timer" size={20} color={Palette.accentLime} />
                 </View>
-                <StatusBadge label="READY" variant="lime" />
+                <Ionicons name="chevron-forward" size={16} color={Palette.textMuted} />
               </View>
               <Text style={styles.widgetTitle}>Arrival Watch</Text>
-              <Text style={styles.widgetDesc}>Autonomous overdue escalation sentinel</Text>
-              <View style={styles.widgetFooter}>
-                <Text style={[styles.widgetActionText, { color: Palette.accentLime }]}>Configure</Text>
-                <Ionicons name="arrow-forward" size={14} color={Palette.accentLime} />
-              </View>
             </TouchableOpacity>
           </GlassCard>
         </View>
 
-        {/* Second Sentinels Row: Journey Mode & Fake Call */}
         <View style={styles.deckRow}>
-          {/* Journey Mode Widget */}
           <GlassCard style={styles.deckWidget}>
-            <TouchableOpacity onPress={() => router.push('/journey')} activeOpacity={0.85}>
+            <TouchableOpacity onPress={() => router.push('/journey')} activeOpacity={0.85} style={styles.widgetTouch}>
               <View style={styles.widgetTop}>
                 <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentTealSoft }]}>
-                  <Ionicons name="car" size={18} color={Palette.accentTeal} />
+                  <Ionicons name="car" size={20} color={Palette.accentTeal} />
                 </View>
-                <StatusBadge label="SENTINEL" variant="teal" />
+                <Ionicons name="chevron-forward" size={16} color={Palette.textMuted} />
               </View>
               <Text style={styles.widgetTitle}>Journey Mode</Text>
-              <Text style={styles.widgetDesc}>Cab plate verification & safe arrival</Text>
-              <View style={styles.widgetFooter}>
-                <Text style={styles.widgetActionText}>Start Trip</Text>
-                <Ionicons name="arrow-forward" size={14} color={Palette.accentTeal} />
-              </View>
             </TouchableOpacity>
           </GlassCard>
 
-          {/* Fake Call Widget */}
           <GlassCard style={styles.deckWidget}>
-            <TouchableOpacity onPress={() => router.push('/fake-call')} activeOpacity={0.85}>
+            <TouchableOpacity onPress={() => router.push('/fake-call')} activeOpacity={0.85} style={styles.widgetTouch}>
               <View style={styles.widgetTop}>
-                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentLimeSoft }]}>
-                  <Ionicons name="call" size={18} color={Palette.accentLime} />
+                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentPeachSoft }]}>
+                  <Ionicons name="call" size={20} color={Palette.accentPeachDark} />
                 </View>
-                <StatusBadge label="ESCAPE" variant="lime" />
+                <Ionicons name="chevron-forward" size={16} color={Palette.textMuted} />
               </View>
               <Text style={styles.widgetTitle}>Fake Call</Text>
-              <Text style={styles.widgetDesc}>Instant simulated incoming escape call</Text>
-              <View style={styles.widgetFooter}>
-                <Text style={[styles.widgetActionText, { color: Palette.accentLime }]}>Schedule</Text>
-                <Ionicons name="arrow-forward" size={14} color={Palette.accentLime} />
-              </View>
             </TouchableOpacity>
           </GlassCard>
         </View>
 
-        {/* Command Matrix Grid */}
+        {/* Safety Network */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>SECURITY SERVICES</Text>
-          <Text style={styles.sectionMeta}>{contacts.length} IN CIRCLE</Text>
+          <Text style={styles.sectionHeading}>Safety Network</Text>
         </View>
 
-        <View style={styles.matrixGrid}>
-          {/* Safe Circle / Contacts */}
-          <GlassCard style={styles.matrixCard}>
-            <TouchableOpacity onPress={() => router.push('/contacts')} activeOpacity={0.85}>
-              <View style={styles.matrixCardTop}>
-                <Ionicons name="people" size={24} color={Palette.accentLime} />
+        <View style={styles.deckRow}>
+          <GlassCard style={styles.deckWidget}>
+            <TouchableOpacity onPress={() => router.push('/contacts')} activeOpacity={0.85} style={styles.widgetTouch}>
+              <View style={styles.widgetTop}>
+                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentLimeSoft }]}>
+                  <Ionicons name="people" size={20} color={Palette.accentLime} />
+                </View>
                 <View style={styles.countBadge}>
                   <Text style={styles.countBadgeText}>{contacts.length}</Text>
                 </View>
               </View>
-              <Text style={styles.matrixTitle}>Safe Circle</Text>
-              <Text style={styles.matrixSubtitle}>
-                {contacts.length > 0 ? contacts.length + ' trusted members receiving SMS' : 'No contacts configured'}
-              </Text>
+              <Text style={styles.widgetTitle}>Safe Circle</Text>
             </TouchableOpacity>
           </GlassCard>
 
-          {/* Live Tracker Portal */}
-          <GlassCard style={styles.matrixCard}>
-            <TouchableOpacity onPress={() => router.push('/track')} activeOpacity={0.85}>
-              <View style={styles.matrixCardTop}>
-                <Ionicons name="globe-outline" size={24} color={Palette.accentTeal} />
+          <GlassCard style={styles.deckWidget}>
+            <TouchableOpacity onPress={() => router.push('/track')} activeOpacity={0.85} style={styles.widgetTouch}>
+              <View style={styles.widgetTop}>
+                <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentTealSoft }]}>
+                  <Ionicons name="globe-outline" size={20} color={Palette.accentTeal} />
+                </View>
                 <Ionicons name="chevron-forward" size={16} color={Palette.textMuted} />
               </View>
-              <Text style={styles.matrixTitle}>Live Tracker</Text>
-              <Text style={styles.matrixSubtitle}>Browser-viewable telemetry stream portal</Text>
+              <Text style={styles.widgetTitle}>Live Tracker</Text>
             </TouchableOpacity>
           </GlassCard>
+        </View>
 
-          {/* Incident History & Quick Status Full Width */}
+        <View style={styles.matrixGrid}>
           <GlassCard style={[styles.matrixCard, styles.matrixCardFull]}>
             <TouchableOpacity
               onPress={() => router.push('/history')}
@@ -628,16 +789,12 @@ export default function HomeScreen() {
                 <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentLimeSoft }]}>
                   <Ionicons name="shield-checkmark" size={20} color={Palette.accentLime} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.matrixTitle}>Quick Status & Privacy Vault</Text>
-                  <Text style={styles.matrixSubtitle}>1-tap safe arrival broadcast & active telemetry audit log</Text>
-                </View>
+                <Text style={styles.matrixTitle}>Quick Status & Vault</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Palette.textSecondary} />
             </TouchableOpacity>
           </GlassCard>
 
-          {/* Nearby Emergency Services Full Width */}
           <GlassCard style={[styles.matrixCard, styles.matrixCardFull]}>
             <TouchableOpacity
               onPress={() => router.push('/nearby')}
@@ -648,20 +805,11 @@ export default function HomeScreen() {
                 <View style={[styles.widgetIconOrb, { backgroundColor: Palette.accentCoralSoft }]}>
                   <Ionicons name="location" size={20} color={Palette.accentCoral} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.matrixTitle}>Nearby Emergency Services</Text>
-                  <Text style={styles.matrixSubtitle}>Live GPS map & distance to closest police stations & hospitals</Text>
-                </View>
+                <Text style={styles.matrixTitle}>Nearby Help</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Palette.textSecondary} />
             </TouchableOpacity>
           </GlassCard>
-        </View>
-
-        {/* Editorial Footer */}
-        <View style={styles.footerBrand}>
-          <Text style={styles.footerText}>SAFENEST SECURITY PLATFORM</Text>
-          <Text style={styles.footerSub}>Autonomous protection without boundaries</Text>
         </View>
       </ScrollView>
 
@@ -669,30 +817,22 @@ export default function HomeScreen() {
       <Modal visible={countingDown} transparent={true} animationType="fade" onRequestClose={handleCancelSOS}>
         <View style={styles.countdownBackdrop}>
           <View style={styles.countdownCard}>
-            <View style={styles.countdownBadge}>
-              <Text style={styles.countdownBadgeText}>EMERGENCY PROTOCOL ENGAGED</Text>
-            </View>
-
-            <Text style={styles.countdownHeadline}>Dispatching Alert In</Text>
+            <Text style={styles.countdownHeadline}>Sending SOS</Text>
 
             <View style={styles.countdownRing}>
               <Text style={styles.countdownNumber}>{countdown}</Text>
-              <Text style={styles.countdownUnit}>SECONDS</Text>
+              <Text style={styles.countdownUnit}>SEC</Text>
             </View>
 
-            <Text style={styles.countdownWarn}>
-              If you triggered this by accident or are completely safe, cancel immediately.
-            </Text>
-
             <TacticalButton
-              label="✕ CANCEL — I AM SAFE"
+              label="Cancel"
               variant="secondary"
               onPress={handleCancelSOS}
               style={styles.cancelCountdownBtn}
             />
 
             <TacticalButton
-              label="⚡ DISPATCH NOW WITHOUT WAITING"
+              label="Send Now"
               variant="coral"
               onPress={handleImmediateTrigger}
               style={styles.immediateCountdownBtn}
@@ -717,9 +857,6 @@ export default function HomeScreen() {
                 <Ionicons name="close" size={20} color={Palette.textPrimary} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.sheetDesc}>
-              Direct cellular telephone connection. Works even when data connectivity is degraded.
-            </Text>
 
             <View style={styles.hotlineList}>
               {EMERGENCY_SERVICES.map((svc) => (
@@ -739,7 +876,7 @@ export default function HomeScreen() {
                     </View>
                   </View>
                   <View style={styles.hotlineDialPill}>
-                    <Ionicons name="call" size={13} color="#0A0C10" />
+                    <Ionicons name="call" size={13} color="#FFFFFF" />
                     <Text style={styles.hotlineDialText}>{svc.number}</Text>
                   </View>
                 </TouchableOpacity>
@@ -783,13 +920,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  brandLogoImg: {
+    width: 28,
+    height: 28,
+  },
   brandIconOrb: {
     width: 32,
     height: 32,
     borderRadius: 16,
     backgroundColor: Palette.accentLimeSoft,
     borderWidth: 1,
-    borderColor: 'rgba(212, 255, 58, 0.3)',
+    borderColor: Palette.borderHighlight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -804,6 +945,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  homeBrandBadge: {
+    alignSelf: 'flex-start',
+    paddingLeft: 0,
+  },
   hotlineQuickBtn: {
     width: 34,
     height: 34,
@@ -815,7 +960,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   editorialHeader: {
-    marginBottom: Spacing.four,
+    alignItems: 'flex-start',
+    width: '100%',
+    marginBottom: Spacing.three,
   },
   kicker: {
     color: Palette.accentLime,
@@ -830,7 +977,8 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     lineHeight: 36,
     letterSpacing: -0.5,
-    marginBottom: 8,
+    textAlign: 'left',
+    marginBottom: 6,
   },
   heroSubtitle: {
     color: Palette.textSecondary,
@@ -871,8 +1019,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   sessionLinkBox: {
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: Palette.bgSecondary,
     borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.two,
     marginBottom: Spacing.two,
   },
@@ -906,9 +1056,9 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.bgElevated,
   },
   miniBtnPrimary: {
-    backgroundColor: 'rgba(212, 255, 58, 0.1)',
+    backgroundColor: Palette.accentLimeSoft,
     borderWidth: 1,
-    borderColor: 'rgba(212, 255, 58, 0.3)',
+    borderColor: Palette.borderHighlight,
   },
   miniBtnText: {
     color: Palette.textPrimary,
@@ -931,9 +1081,40 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginBottom: Spacing.two,
   },
-  dispatchChecklist: {
-    backgroundColor: 'rgba(0,0,0,0.2)',
+  locationWarningBox: {
+    backgroundColor: 'rgba(217, 119, 6, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(217, 119, 6, 0.30)',
     borderRadius: Radius.md,
+    padding: Spacing.two,
+    marginBottom: Spacing.two,
+    gap: 8,
+  },
+  settingsRecoverBtn: {
+    alignSelf: 'flex-start',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.bgSurface,
+    borderWidth: 1,
+    borderColor: Palette.borderGlass,
+  },
+  settingsRecoverText: {
+    color: Palette.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  limitationNote: {
+    color: '#B45309',
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: Spacing.two,
+  },
+  dispatchChecklist: {
+    backgroundColor: Palette.bgSecondary,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
     padding: Spacing.two,
     marginBottom: Spacing.three,
   },
@@ -960,7 +1141,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   noContactsWarning: {
-    color: '#FBBF24',
+    color: '#B45309',
     fontSize: 12,
     lineHeight: 18,
   },
@@ -977,6 +1158,8 @@ const styles = StyleSheet.create({
   deactivateBtn: {
     minHeight: 44,
     paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Palette.borderCoral,
   },
 
   // Tactile SOS Trigger Core
@@ -985,32 +1168,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: Spacing.four,
   },
+  sosPrompt: {
+    color: Palette.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: Spacing.three,
+  },
   radarOuterRing: {
     width: 210,
     height: 210,
     borderRadius: 105,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    backgroundColor: 'rgba(255, 255, 255, 0.015)',
+    borderColor: Palette.borderSubtle,
+    backgroundColor: Palette.accentPeachSoft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  radarOuterRingActive: {
-    borderColor: Palette.borderCoral,
-    backgroundColor: 'rgba(255, 59, 48, 0.08)',
   },
   radarMidRing: {
     width: 170,
     height: 170,
     borderRadius: 85,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: Palette.borderGlass,
     backgroundColor: Palette.bgSecondary,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  radarMidRingActive: {
-    borderColor: Palette.accentCoral,
   },
   sosButtonCore: {
     width: 136,
@@ -1027,20 +1211,12 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 6,
   },
-  sosButtonCoreActive: {
-    backgroundColor: Palette.accentCoral,
-    borderColor: '#FFFFFF',
-    shadowOpacity: 0.5,
-  },
   sosButtonLabel: {
     color: Palette.accentCoral,
     fontSize: 22,
     fontWeight: '900',
     letterSpacing: 2,
     marginTop: 2,
-  },
-  sosButtonLabelActive: {
-    color: '#FFFFFF',
   },
   sosSubLabel: {
     color: Palette.textMuted,
@@ -1063,47 +1239,48 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: Spacing.four,
+    marginTop: Spacing.three,
     marginBottom: Spacing.two,
   },
   sectionHeading: {
-    color: Palette.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.5,
+    color: Palette.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   sectionMeta: {
     color: Palette.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
   },
   deckRow: {
     flexDirection: 'row',
     gap: 12,
-    marginBottom: Spacing.two,
+    marginBottom: 12,
   },
   deckWidget: {
     flex: 1,
     padding: Spacing.three,
   },
+  widgetTouch: {
+    gap: 12,
+  },
   widgetTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.two,
   },
   widgetIconOrb: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
   widgetTitle: {
     color: Palette.textPrimary,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
-    marginBottom: 4,
   },
   widgetDesc: {
     color: Palette.textMuted,
@@ -1145,7 +1322,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     backgroundColor: Palette.accentLimeSoft,
     borderWidth: 1,
-    borderColor: 'rgba(212, 255, 58, 0.3)',
+    borderColor: Palette.borderHighlight,
   },
   countBadgeText: {
     color: Palette.accentLime,
@@ -1154,9 +1331,8 @@ const styles = StyleSheet.create({
   },
   matrixTitle: {
     color: Palette.textPrimary,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
-    marginBottom: 4,
   },
   matrixSubtitle: {
     color: Palette.textSecondary,
@@ -1188,7 +1364,7 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
   },
   footerSub: {
-    color: 'rgba(255, 255, 255, 0.25)',
+    color: Palette.textMuted,
     fontSize: 11,
     marginTop: 4,
   },
@@ -1196,7 +1372,7 @@ const styles = StyleSheet.create({
   // Countdown Modal
   countdownBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 10, 0.94)',
+    backgroundColor: 'rgba(25, 28, 33, 0.80)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.four,
@@ -1289,7 +1465,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: Palette.borderGlass,
     alignSelf: 'center',
     marginBottom: Spacing.three,
   },
@@ -1365,7 +1541,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
   },
   hotlineDialText: {
-    color: '#0A0C10',
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
   },

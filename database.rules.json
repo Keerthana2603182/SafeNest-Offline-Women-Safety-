@@ -9,6 +9,21 @@
         },
         "safety_timer": {
           ".validate": "newData.hasChildren() || newData.val() == null"
+        },
+        "safety_watches": {
+          "$watchId": {
+            ".validate": "newData.val() == null || (newData.hasChildren(['id', 'userId', 'shareId', 'etaTimestamp', 'status']) && newData.child('id').val() === $watchId && newData.child('userId').val() === auth.uid && (newData.child('status').val() === 'active' || newData.child('status').val() === 'arrived' || newData.child('status').val() === 'overdue' || newData.child('status').val() === 'cancelled'))"
+          }
+        },
+        "alert_dispatches": {
+          "$dispatchId": {
+            ".validate": "newData.val() == null || (newData.hasChildren(['id', 'shareId', 'userId', 'type', 'createdAt', 'overallStatus']) && newData.child('id').val() === $dispatchId && newData.child('userId').val() === auth.uid && (newData.child('type').val() === 'sos' || newData.child('type').val() === 'journey' || newData.child('type').val() === 'overdue' || newData.child('type').val() === 'arrival' || newData.child('type').val() === 'cancelled' || newData.child('type').val() === 'deviation'))"
+          }
+        },
+        "route_deviations": {
+          "$eventId": {
+            ".validate": "newData.val() == null || (newData.hasChildren(['id', 'userId', 'shareId', 'status', 'distanceMeters', 'detectedAt']) && newData.child('id').val() === $eventId && newData.child('userId').val() === auth.uid && newData.child('distanceMeters').isNumber() && (newData.child('status').val() === 'awaiting_confirmation' || newData.child('status').val() === 'acknowledged_safe' || newData.child('status').val() === 'escalated'))"
+          }
         }
       }
     },
@@ -18,6 +33,18 @@
         ".write": "auth != null && ((!data.exists() && newData.child('id').val() === $shareId && newData.child('userId').val() === auth.uid && (newData.child('status').val() === 'active' || newData.child('status').val() === 'sos')) || (data.exists() && data.child('userId').val() === auth.uid && data.child('status').val() !== 'revoked' && newData.child('userId').val() === auth.uid && newData.child('id').val() === $shareId))",
         ".validate": "newData.hasChildren(['id', 'userId', 'status', 'latitude', 'longitude', 'startedAt', 'updatedAt']) && newData.child('userId').isString() && newData.child('userId').val() != 'anonymous' && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && (newData.child('status').val() === 'active' || newData.child('status').val() === 'revoked' || newData.child('status').val() === 'expired' || newData.child('status').val() === 'sos' || newData.child('status').val() === 'resolved')"
       }
+    },
+    "server_dispatch_locks": {
+      ".read": false,
+      ".write": false
+    },
+    "server_overdue_watches": {
+      ".read": false,
+      ".write": false
+    },
+    "server_twilio_sid_map": {
+      ".read": false,
+      ".write": false
     }
   }
 }

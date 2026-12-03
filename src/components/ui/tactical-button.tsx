@@ -13,7 +13,7 @@ import { Palette, Radius } from '@/constants/theme';
 
 interface TacticalButtonProps extends TouchableOpacityProps {
   label: string;
-  variant?: 'primary' | 'secondary' | 'coral' | 'ghost' | 'glass';
+  variant?: 'primary' | 'secondary' | 'coral' | 'ghost' | 'glass' | 'peach';
   icon?: React.ReactNode;
   loading?: boolean;
   haptic?: boolean;
@@ -49,6 +49,7 @@ export function TacticalButton({
     coral: styles.coral,
     ghost: styles.ghost,
     glass: styles.glass,
+    peach: styles.peach,
   }[variant];
 
   const textVariantStyles = {
@@ -57,6 +58,7 @@ export function TacticalButton({
     coral: styles.textCoral,
     ghost: styles.textGhost,
     glass: styles.textGlass,
+    peach: styles.textPeach,
   }[variant];
 
   return (
@@ -111,6 +113,14 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 3,
   },
+  peach: {
+    backgroundColor: Palette.accentPeach,
+    shadowColor: Palette.accentPeach,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 3,
+  },
   ghost: {
     backgroundColor: 'transparent',
     borderWidth: 1,
@@ -136,6 +146,9 @@ const styles = StyleSheet.create({
     color: Palette.textPrimary,
   },
   textCoral: {
+    color: '#FFFFFF',
+  },
+  textPeach: {
     color: '#FFFFFF',
   },
   textGhost: {

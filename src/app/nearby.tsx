@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Linking,
@@ -9,14 +10,25 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { DarkMapStyle, Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
+import {
+  acquireRealCurrentPosition,
+  openAppLocationSettings,
+} from '@/lib/location-tracking';
+import {
+  buildPlaceDirectionsUrl,
+  NearbyPlaceResult,
+  NearbyServiceKind,
+  searchNearbyEmergencyPlaces,
+} from '@/lib/nearby-places';
+import { formatDistanceMeters } from '@/lib/route-deviation';
 
 // Safe platform-aware map loading
 let MapViewComponent: any = null;
@@ -35,219 +47,150 @@ if (Platform.OS !== 'web') {
   }
 }
 
-type EmergencyCategory = 'all' | 'police' | 'hospital' | 'helpline';
-
-type EmergencyServiceLocation = {
-  id: string;
-  name: string;
-  category: 'police' | 'hospital' | 'helpline';
-  categoryLabel: string;
-  phone: string;
-  badge: string;
-  badgeVariant: 'coral' | 'teal' | 'lime' | 'warning';
-  address: string;
-  latitude: number;
-  longitude: number;
-  hours: string;
-  distanceKm?: number;
-};
-
-// Verified national emergency dispatch hubs & regional base stations
-const VERIFIED_SERVICES: EmergencyServiceLocation[] = [
-  {
-    id: 'ctrl_police',
-    name: 'Central Police Command & Dispatch',
-    category: 'police',
-    categoryLabel: 'Law Enforcement',
-    phone: '112',
-    badge: '24/7 PATROL',
-    badgeVariant: 'coral',
-    address: 'City Emergency Control Room, Law Enforcement Headquarters',
-    latitude: 12.9716,
-    longitude: 77.5946,
-    hours: '24 Hours Open',
-  },
-  {
-    id: 'women_desk',
-    name: 'Women Security Helpdesk & Patrol',
-    category: 'helpline',
-    categoryLabel: 'Women Helpline',
-    phone: '1091',
-    badge: 'DEDICATED UNIT',
-    badgeVariant: 'lime',
-    address: 'Women & Child Safety Cell, Central Division',
-    latitude: 12.9784,
-    longitude: 77.5991,
-    hours: '24 Hours Open',
-  },
-  {
-    id: 'trauma_care',
-    name: 'Government Emergency Trauma Care Center',
-    category: 'hospital',
-    categoryLabel: 'Trauma & Emergency',
-    phone: '108',
-    badge: 'AMBULANCE ICUs',
-    badgeVariant: 'teal',
-    address: 'District General Hospital & Medical Emergency Wing',
-    latitude: 12.9654,
-    longitude: 77.5872,
-    hours: '24 Hours Open',
-  },
-  {
-    id: 'metro_police',
-    name: 'Sub-Divisional Police Station',
-    category: 'police',
-    categoryLabel: 'Law Enforcement',
-    phone: '100',
-    badge: 'FIELD STATION',
-    badgeVariant: 'coral',
-    address: 'Sector Police Precinct & Rapid Response Base',
-    latitude: 12.9821,
-    longitude: 77.5912,
-    hours: '24 Hours Open',
-  },
-  {
-    id: 'distress_helpline',
-    name: 'National Commission For Women (NCW)',
-    category: 'helpline',
-    categoryLabel: 'Distress Helpline',
-    phone: '7827170170',
-    badge: 'LEGAL & CRISIS',
-    badgeVariant: 'warning',
-    address: 'National 24/7 Telephonic & Legal Advisory Line',
-    latitude: 12.9692,
-    longitude: 77.6015,
-    hours: '24 Hours Open',
-  },
-  {
-    id: 'multi_hospital',
-    name: 'Multispeciality Medical ICU & Casualty',
-    category: 'hospital',
-    categoryLabel: 'Casualty / ICU',
-    phone: '102',
-    badge: 'TRIAGE FACILITY',
-    badgeVariant: 'teal',
-    address: 'Regional Medical Center & Intensive Care Department',
-    latitude: 12.9612,
-    longitude: 77.6045,
-    hours: '24 Hours Open',
-  },
+const NATIONAL_HELPLINES = [
+  { id: 'nat_112', name: 'National Emergency', number: '112', category: 'All Emergencies' },
+  { id: 'nat_100', name: 'Police Control', number: '100', category: 'Police' },
+  { id: 'nat_108', name: 'Ambulance', number: '108', category: 'Medical' },
+  { id: 'nat_1091', name: 'Women Helpline', number: '1091', category: 'Safety Desk' },
 ];
-
-// Haversine formula to calculate real spherical distance in kilometers
-function calculateHaversineDistance(
-  lat1: number,
-  lon1: number,
-  lat2: number,
-  lon2: number
-): number {
-  const R = 6371; // Earth's radius in km
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
 
 export default function NearbyServicesScreen() {
   const router = useRouter();
-  const [selectedCategory, setSelectedCategory] = useState<EmergencyCategory>('all');
+  const [activeKind, setActiveKind] = useState<NearbyServiceKind | null>(null);
   const [currentCoords, setCurrentCoords] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [services, setServices] = useState<EmergencyServiceLocation[]>(VERIFIED_SERVICES);
   const [loadingLocation, setLoadingLocation] = useState(true);
+  const [locationDenied, setLocationDenied] = useState(false);
+  const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [nearbyPlaces, setNearbyPlaces] = useState<NearbyPlaceResult[]>([]);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  async function refreshRealLocation(silent = true): Promise<{ latitude: number; longitude: number } | null> {
+    setLoadingLocation(true);
+    const coords = await acquireRealCurrentPosition('Nearby Emergency Services', { silent });
+    if (coords) {
+      const point = { latitude: coords.latitude, longitude: coords.longitude };
+      setCurrentCoords(point);
+      setLocationDenied(false);
+      setLoadingLocation(false);
+      return point;
+    }
+    setCurrentCoords(null);
+    setLocationDenied(true);
+    setLoadingLocation(false);
+    return null;
+  }
 
   useEffect(() => {
-    async function acquireLocation() {
-      try {
-        const { status } = await Location.getForegroundPermissionsAsync();
-        let permissionGranted = status === 'granted';
-
-        if (!permissionGranted) {
-          const req = await Location.requestForegroundPermissionsAsync();
-          permissionGranted = req.status === 'granted';
-        }
-
-        if (permissionGranted) {
-          const pos = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-
-          const userLat = pos.coords.latitude;
-          const userLng = pos.coords.longitude;
-          setCurrentCoords({ latitude: userLat, longitude: userLng });
-
-          // Calibrate services with live real-time distances
-          const calibrated = VERIFIED_SERVICES.map((s) => ({
-            ...s,
-            distanceKm: calculateHaversineDistance(userLat, userLng, s.latitude, s.longitude),
-          })).sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
-
-          setServices(calibrated);
-        }
-      } catch {
-        // Fallback gracefully without crash
-      } finally {
-        setLoadingLocation(false);
+    let active = true;
+    async function initLocation() {
+      const coords = await acquireRealCurrentPosition('Nearby Emergency Services', { silent: true });
+      if (!active) return;
+      if (coords) {
+        setCurrentCoords({ latitude: coords.latitude, longitude: coords.longitude });
+        setLocationDenied(false);
+      } else {
+        setCurrentCoords(null);
+        setLocationDenied(true);
       }
+      setLoadingLocation(false);
     }
-
-    void acquireLocation();
+    void initLocation();
+    return () => {
+      active = false;
+      searchAbortRef.current?.abort();
+    };
   }, []);
 
   async function callNumber(phone: string) {
     const url = `tel:${phone}`;
     try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert('Calling Unavailable', `Direct dialing to ${phone} is unavailable on this device.`);
-      }
-    } catch {
-      Alert.alert('Call Error', `Could not initiate call to ${phone}`);
-    }
-  }
-
-  async function openDirections(service: EmergencyServiceLocation) {
-    const destination = `${service.latitude},${service.longitude}`;
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${destination}`;
-    try {
       await Linking.openURL(url);
     } catch {
-      Alert.alert('Directions Unavailable', 'Could not open maps application.');
+      Alert.alert('Calling Unavailable', `Direct dialing to ${phone} is unavailable on this device.`);
     }
   }
 
-  // Opens real-time Google Maps search around current GPS for live local stations
-  async function searchLiveNearby(type: 'police' | 'hospital') {
-    const query = type === 'police' ? 'police station near me' : 'hospital emergency near me';
-    let url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
-
-    if (currentCoords) {
-      url = `geo:${currentCoords.latitude},${currentCoords.longitude}?q=${encodeURIComponent(query)}`;
+  async function openDirections(place: NearbyPlaceResult) {
+    const googleNavUrl =
+      Platform.OS === 'android'
+        ? `google.navigation:q=${place.latitude},${place.longitude}`
+        : null;
+    const webUrl = buildPlaceDirectionsUrl(place);
+    try {
+      if (googleNavUrl && (await Linking.canOpenURL(googleNavUrl))) {
+        await Linking.openURL(googleNavUrl);
+        return;
+      }
+      await Linking.openURL(webUrl);
+    } catch {
+      Alert.alert('Directions Unavailable', 'Could not open Maps directions on this device.');
     }
+  }
+
+  // Opens real-time external Maps search when user taps external fallback
+  async function searchMapsForQuery(query: string) {
+    const webUrl = currentCoords
+      ? `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${currentCoords.latitude},${currentCoords.longitude},14z`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+
+    const geoUrl = currentCoords
+      ? `geo:${currentCoords.latitude},${currentCoords.longitude}?q=${encodeURIComponent(query)}`
+      : null;
 
     try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) {
-        await Linking.openURL(url);
-      } else {
-        await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`);
+      if (geoUrl && (await Linking.canOpenURL(geoUrl))) {
+        await Linking.openURL(geoUrl);
+        return;
       }
+      await Linking.openURL(webUrl);
     } catch {
-      Alert.alert('Maps Unavailable', 'Could not search live locations.');
+      Alert.alert('Maps Unavailable', 'Could not open Google Maps for local emergency search.');
     }
   }
 
-  const filteredServices = services.filter((s) => {
-    if (selectedCategory === 'all') return true;
-    return s.category === selectedCategory;
-  });
+  async function handleSearchNearby(kind: NearbyServiceKind) {
+    searchAbortRef.current?.abort();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    searchAbortRef.current = controller;
+
+    setActiveKind(kind);
+    setSearchError(null);
+    setSearchingPlaces(true);
+
+    try {
+      const coords = currentCoords ?? (await refreshRealLocation(false));
+      if (!coords) {
+        setSearchError('Location permission or GPS is required to search nearby services.');
+        setNearbyPlaces([]);
+        return;
+      }
+
+      const results = await searchNearbyEmergencyPlaces(coords, kind, {
+        radiusMeters: 6000,
+        signal: controller?.signal,
+      });
+      if (controller?.signal.aborted) return;
+      setNearbyPlaces(results);
+      if (results.length === 0) {
+        setSearchError(
+          `No ${kind === 'police' ? 'police stations' : 'hospitals'} returned within 6 km in map data.`
+        );
+      }
+    } catch (err) {
+      if (controller?.signal.aborted) return;
+      setNearbyPlaces([]);
+      setSearchError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load nearby locations. Check your internet connection.'
+      );
+    } finally {
+      if (!controller?.signal.aborted) {
+        setSearchingPlaces(false);
+      }
+    }
+  }
 
   return (
     <View style={styles.root}>
@@ -270,44 +213,40 @@ export default function NearbyServicesScreen() {
           <Text style={styles.backBtnText}>Back</Text>
         </TouchableOpacity>
 
-        <View style={styles.brandPill}>
-          <View style={styles.brandDot} />
-          <Text style={styles.brandText}>SAFENEST</Text>
-        </View>
+        <SafeNestBrandBadge variant="header" label="SafeNest" logoSize={24} />
 
         <StatusBadge
-          label={currentCoords ? 'GPS CALIBRATED' : 'SATELLITE STANDBY'}
-          variant={currentCoords ? 'lime' : 'neutral'}
+          label={currentCoords ? 'GPS Ready' : 'GPS Off'}
+          variant={currentCoords ? 'lime' : 'warning'}
           pulse={Boolean(currentCoords)}
         />
       </View>
 
-      {/* Editorial Header */}
+      {/* Clean Header */}
       <View style={styles.headerBox}>
-        <Text style={styles.kicker}>LOCATION-BASED DEFENSE</Text>
-        <Text style={styles.heading}>Nearby Emergency{'\n'}Services.</Text>
+        <Text style={styles.heading}>Nearby Emergency</Text>
         <Text style={styles.subheading}>
-          Verified emergency response stations, 24/7 police dispatch, trauma centers, and women security helpdesks calibrated to your current position.
+          Find verified local police stations and hospitals near your current location.
         </Text>
       </View>
 
-      {/* Live Map or Radar Visual */}
+      {/* Live Map */}
       <View style={styles.mapContainer}>
         {Platform.OS !== 'web' && MapViewComponent && currentCoords ? (
           <MapViewComponent
             style={styles.mapView}
             customMapStyle={DarkMapStyle}
-            initialRegion={{
+            region={{
               latitude: currentCoords.latitude,
               longitude: currentCoords.longitude,
-              latitudeDelta: 0.05,
-              longitudeDelta: 0.05,
+              latitudeDelta: 0.055,
+              longitudeDelta: 0.055,
             }}
           >
             {CircleComponent && (
               <CircleComponent
                 center={{ latitude: currentCoords.latitude, longitude: currentCoords.longitude }}
-                radius={200}
+                radius={250}
                 fillColor="rgba(5, 150, 105, 0.15)"
                 strokeColor="rgba(5, 150, 105, 0.5)"
                 strokeWidth={2}
@@ -317,7 +256,7 @@ export default function NearbyServicesScreen() {
               <MarkerComponent
                 coordinate={{ latitude: currentCoords.latitude, longitude: currentCoords.longitude }}
                 title="Your Location"
-                description="Live GPS Anchor"
+                description="Current GPS Position"
               >
                 <View style={styles.userPin}>
                   <View style={styles.userPinPulse} />
@@ -326,23 +265,22 @@ export default function NearbyServicesScreen() {
               </MarkerComponent>
             )}
             {MarkerComponent &&
-              services.map((s) => (
+              nearbyPlaces.map((place) => (
                 <MarkerComponent
-                  key={s.id}
-                  coordinate={{ latitude: s.latitude, longitude: s.longitude }}
-                  title={s.name}
-                  description={s.phone}
+                  key={place.id}
+                  coordinate={{ latitude: place.latitude, longitude: place.longitude }}
+                  title={place.name}
+                  description={`${formatDistanceMeters(place.distanceMeters)}${place.phone ? ` · ${place.phone}` : ''}`}
                 >
                   <View
                     style={[
                       styles.servicePin,
-                      s.category === 'police' && styles.servicePinPolice,
-                      s.category === 'hospital' && styles.servicePinHospital,
+                      place.kind === 'police' ? styles.servicePinPolice : styles.servicePinHospital,
                     ]}
                   >
                     <Ionicons
-                      name={s.category === 'police' ? 'shield' : s.category === 'hospital' ? 'medkit' : 'people'}
-                      size={12}
+                      name={place.kind === 'police' ? 'shield' : 'medkit'}
+                      size={11}
                       color="#FFFFFF"
                     />
                   </View>
@@ -352,144 +290,192 @@ export default function NearbyServicesScreen() {
         ) : (
           <View style={styles.radarFallback}>
             <View style={styles.radarOrb}>
-              <Ionicons name="navigate" size={26} color={Palette.accentTeal} />
+              <Ionicons
+                name={locationDenied ? 'location-outline' : 'navigate'}
+                size={24}
+                color={locationDenied ? '#B45309' : Palette.accentTeal}
+              />
             </View>
             <Text style={styles.radarText}>
-              {loadingLocation ? 'Locating nearest response units...' : 'GPS Station Mesh Active'}
+              {loadingLocation
+                ? 'Acquiring real GPS coordinates...'
+                : locationDenied
+                ? 'Location permission or GPS unavailable'
+                : 'GPS Location Ready'}
             </Text>
-            {currentCoords && (
+            {currentCoords ? (
               <Text style={styles.radarCoords}>
-                Lat {currentCoords.latitude.toFixed(4)}, Long {currentCoords.longitude.toFixed(4)}
+                {currentCoords.latitude.toFixed(4)}, {currentCoords.longitude.toFixed(4)}
               </Text>
-            )}
+            ) : locationDenied && !loadingLocation ? (
+              <View style={styles.permRecoveryRow}>
+                <TouchableOpacity onPress={() => void refreshRealLocation(false)} style={styles.permRecoveryBtn}>
+                  <Text style={styles.permRecoveryText}>Retry GPS</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => void openAppLocationSettings()} style={styles.permRecoveryBtn}>
+                  <Text style={styles.permRecoveryText}>Open Settings</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </View>
         )}
-
-        {/* Live Search Google Maps Quick Launch Bar */}
-        <View style={styles.mapLaunchBar}>
-          <TouchableOpacity
-            style={styles.mapLaunchBtn}
-            onPress={() => searchLiveNearby('police')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="shield" size={13} color="#FFFFFF" />
-            <Text style={styles.mapLaunchBtnText}>Search Local Police</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.mapLaunchBtn, styles.mapLaunchBtnHospital]}
-            onPress={() => searchLiveNearby('hospital')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="medkit" size={13} color="#FFFFFF" />
-            <Text style={styles.mapLaunchBtnText}>Search Local Hospital</Text>
-          </TouchableOpacity>
-        </View>
       </View>
 
-      {/* Filter Category Chips */}
-      <View style={styles.filterRow}>
+      {/* Two Separate Medium-Sized Local Search Buttons */}
+      <View style={styles.searchButtonsRow}>
         <TouchableOpacity
-          style={[styles.filterChip, selectedCategory === 'all' && styles.filterChipActive]}
-          onPress={() => setSelectedCategory('all')}
+          style={[
+            styles.mediumSearchBtn,
+            styles.mediumPoliceBtn,
+            activeKind === 'police' && styles.mediumSearchBtnSelected,
+          ]}
+          onPress={() => void handleSearchNearby('police')}
+          activeOpacity={0.85}
+          accessible={true}
+          accessibilityRole="button"
+          accessibilityLabel="Search Local Police"
         >
-          <Text style={[styles.filterChipText, selectedCategory === 'all' && styles.filterChipTextActive]}>
-            ALL UNITS
-          </Text>
+          <Ionicons name="shield" size={18} color="#FFFFFF" />
+          <Text style={styles.mediumSearchBtnText}>Search Local Police</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.filterChip, selectedCategory === 'police' && styles.filterChipActive]}
-          onPress={() => setSelectedCategory('police')}
+          style={[
+            styles.mediumSearchBtn,
+            styles.mediumHospitalBtn,
+            activeKind === 'hospital' && styles.mediumSearchBtnSelected,
+          ]}
+          onPress={() => void handleSearchNearby('hospital')}
+          activeOpacity={0.85}
+          accessible={true}
+          accessibilityRole="button"
+          accessibilityLabel="Search Local Hospital"
         >
-          <Text style={[styles.filterChipText, selectedCategory === 'police' && styles.filterChipTextActive]}>
-            POLICE
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.filterChip, selectedCategory === 'hospital' && styles.filterChipActive]}
-          onPress={() => setSelectedCategory('hospital')}
-        >
-          <Text style={[styles.filterChipText, selectedCategory === 'hospital' && styles.filterChipTextActive]}>
-            HOSPITALS
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.filterChip, selectedCategory === 'helpline' && styles.filterChipActive]}
-          onPress={() => setSelectedCategory('helpline')}
-        >
-          <Text style={[styles.filterChipText, selectedCategory === 'helpline' && styles.filterChipTextActive]}>
-            HELPLINES
-          </Text>
+          <Ionicons name="medkit" size={18} color="#FFFFFF" />
+          <Text style={styles.mediumSearchBtnText}>Search Local Hospital</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Services List */}
+      {/* Results List */}
       <FlatList
-        data={filteredServices}
+        data={nearbyPlaces}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
+        ListHeaderComponent={
+          <View style={styles.resultsHeaderWrap}>
+            {searchingPlaces && (
+              <View style={styles.loadingResultsBox}>
+                <ActivityIndicator size="small" color={Palette.accentTeal} />
+                <Text style={styles.loadingResultsText}>
+                  Searching nearby {activeKind === 'police' ? 'police stations' : 'hospitals'}...
+                </Text>
+              </View>
+            )}
+
+            {searchError && !searchingPlaces && (
+              <GlassCard style={styles.errorBox}>
+                <Text style={styles.errorBoxText}>{searchError}</Text>
+                <View style={styles.errorActionsRow}>
+                  {activeKind && (
+                    <TouchableOpacity
+                      onPress={() => void handleSearchNearby(activeKind)}
+                      style={styles.retryActionPill}
+                    >
+                      <Text style={styles.retryActionText}>Retry</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    onPress={() =>
+                      void searchMapsForQuery(
+                        activeKind === 'hospital' ? 'hospital emergency near me' : 'police station near me'
+                      )
+                    }
+                    style={styles.retryActionPill}
+                  >
+                    <Text style={styles.retryActionText}>Search in Google Maps</Text>
+                  </TouchableOpacity>
+                </View>
+              </GlassCard>
+            )}
+
+            {!activeKind && !searchingPlaces && (
+              <Text style={styles.promptBanner}>
+                Tap Search Local Police or Search Local Hospital above to list nearest verified locations.
+              </Text>
+            )}
+          </View>
+        }
+        ListFooterComponent={
+          <GlassCard variant="default" style={styles.helplinesFooterCard}>
+            <Text style={styles.helplinesTitle}>VERIFIED NATIONAL HELPLINES</Text>
+            <View style={styles.helplinesGrid}>
+              {NATIONAL_HELPLINES.map((h) => (
+                <TouchableOpacity
+                  key={h.id}
+                  style={styles.helplineChip}
+                  onPress={() => void callNumber(h.number)}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="call" size={13} color={Palette.accentLime} />
+                  <View>
+                    <Text style={styles.helplineNum}>{h.number}</Text>
+                    <Text style={styles.helplineLabel}>{h.name}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </GlassCard>
+        }
         renderItem={({ item }) => (
           <GlassCard variant="elevated" style={styles.serviceCard}>
             <View style={styles.cardTopRow}>
               <View style={styles.serviceIconOrb}>
                 <Ionicons
-                  name={
-                    item.category === 'police'
-                      ? 'shield-checkmark'
-                      : item.category === 'hospital'
-                      ? 'medkit'
-                      : 'people'
-                  }
+                  name={item.kind === 'police' ? 'shield-checkmark' : 'medkit'}
                   size={18}
-                  color={
-                    item.category === 'police'
-                      ? Palette.accentCoral
-                      : item.category === 'hospital'
-                      ? Palette.accentTeal
-                      : Palette.accentLime
-                  }
+                  color={item.kind === 'police' ? Palette.accentCoral : Palette.accentTeal}
                 />
               </View>
 
               <View style={styles.serviceMeta}>
                 <Text style={styles.serviceName}>{item.name}</Text>
-                <Text style={styles.serviceCategory}>{item.categoryLabel} • {item.hours}</Text>
+                <Text style={styles.serviceCategory}>
+                  {formatDistanceMeters(item.distanceMeters)} away
+                  {item.phone ? ` · ${item.phone}` : ''}
+                </Text>
               </View>
 
-              <StatusBadge label={item.badge} variant={item.badgeVariant} />
+              <StatusBadge
+                label={item.kind === 'police' ? 'Police' : 'Hospital'}
+                variant={item.kind === 'police' ? 'coral' : 'teal'}
+              />
             </View>
 
             <Text style={styles.serviceAddress}>{item.address}</Text>
 
-            {item.distanceKm !== undefined && (
-              <View style={styles.distanceChip}>
-                <Ionicons name="navigate-outline" size={12} color={Palette.textSecondary} />
-                <Text style={styles.distanceText}>
-                  Approx. {item.distanceKm.toFixed(1)} km from your current GPS position
-                </Text>
-              </View>
+            {!item.phone && (
+              <Text style={styles.noPhoneNote}>No direct phone number listed in map directory.</Text>
             )}
 
             <View style={styles.cardActionsRow}>
               <TacticalButton
-                label={`Direct Dial (${item.phone})`}
-                variant="primary"
-                icon={<Ionicons name="call" size={14} color="#FFFFFF" />}
-                onPress={() => callNumber(item.phone)}
-                style={styles.callBtn}
-              />
-
-              <TacticalButton
                 label="Directions"
                 variant="secondary"
                 icon={<Ionicons name="navigate-circle-outline" size={15} color={Palette.textPrimary} />}
-                onPress={() => openDirections(item)}
+                onPress={() => void openDirections(item)}
                 style={styles.dirBtn}
               />
+
+              {item.phone ? (
+                <TacticalButton
+                  label={`Call ${item.phone}`}
+                  variant="primary"
+                  icon={<Ionicons name="call" size={14} color="#FFFFFF" />}
+                  onPress={() => void callNumber(item.phone!)}
+                  style={styles.callBtn}
+                />
+              ) : null}
             </View>
           </GlassCard>
         )}
@@ -649,6 +635,24 @@ const styles = StyleSheet.create({
     fontFamily: Platform.select({ ios: 'Courier', default: 'monospace' }),
     marginTop: 2,
   },
+  permRecoveryRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  permRecoveryBtn: {
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.bgSurface,
+    borderWidth: 1,
+    borderColor: Palette.borderGlass,
+  },
+  permRecoveryText: {
+    color: Palette.textPrimary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
   mapLaunchBar: {
     position: 'absolute',
     bottom: 8,
@@ -766,7 +770,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   callBtn: {
-    flex: 1.5,
+    flex: 1.3,
     minHeight: 42,
     paddingVertical: 8,
   },
@@ -774,5 +778,129 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 42,
     paddingVertical: 8,
+  },
+  searchButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: Spacing.four,
+    marginBottom: Spacing.three,
+  },
+  mediumSearchBtn: {
+    flex: 1,
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: Radius.md,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  mediumPoliceBtn: {
+    backgroundColor: Palette.accentCoral,
+  },
+  mediumHospitalBtn: {
+    backgroundColor: Palette.accentTeal,
+  },
+  mediumSearchBtnSelected: {
+    borderColor: Palette.textPrimary,
+  },
+  mediumSearchBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  resultsHeaderWrap: {
+    gap: 8,
+  },
+  loadingResultsBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+  },
+  loadingResultsText: {
+    color: Palette.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  errorBox: {
+    padding: Spacing.three,
+    gap: 8,
+  },
+  errorBoxText: {
+    color: Palette.accentCoral,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  errorActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  retryActionPill: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.bgSecondary,
+    borderWidth: 1,
+    borderColor: Palette.borderGlass,
+  },
+  retryActionText: {
+    color: Palette.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  promptBanner: {
+    color: Palette.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+    paddingVertical: 6,
+  },
+  noPhoneNote: {
+    color: Palette.textMuted,
+    fontSize: 11,
+    marginBottom: 8,
+  },
+  helplinesFooterCard: {
+    marginTop: Spacing.two,
+    padding: Spacing.three,
+    gap: 10,
+  },
+  helplinesTitle: {
+    color: Palette.textMuted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  helplinesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  helplineChip: {
+    width: '48%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.bgSecondary,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+  },
+  helplineNum: {
+    color: Palette.textPrimary,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  helplineLabel: {
+    color: Palette.textSecondary,
+    fontSize: 10,
+    fontWeight: '600',
   },
 });

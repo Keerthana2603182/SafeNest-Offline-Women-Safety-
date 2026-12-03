@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <title>SafeNest — Live Safety Portal</title>
+  <style>
+    :root {
+      --ivory: #FBF9F5;
+      --ivory-warm: #F7F3E7;
+      --charcoal: #191C21;
+      --slate: #4B5162;
+      --peach: #FB923C;
+      --green: #059669;
+      --border: rgba(25, 28, 33, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--ivory);
+      color: var(--charcoal);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 28px;
+      box-shadow: 0 12px 32px rgba(25, 28, 33, 0.06);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(5, 150, 105, 0.10);
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      margin-bottom: 10px;
+    }
+    h1 { font-size: 26px; font-weight: 800; line-height: 1.2; margin-bottom: 10px; }
+    p { font-size: 14px; color: var(--slate); line-height: 1.5; margin-bottom: 20px; }
+    label { display: block; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: var(--slate); margin-bottom: 8px; }
+    input {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--ivory-warm);
+      font-size: 14px;
+      color: var(--charcoal);
+      margin-bottom: 12px;
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      background: var(--green);
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.94; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <strong style="letter-spacing:2px;font-size:14px;">SAFENEST</strong>
+    </div>
+    <span class="pill">ZERO-INSTALL WEB PORTAL</span>
+    <h1>Open Live Safety Stream</h1>
+    <p>Enter the tracking ID shared with you by a SafeNest user to view their real-time safety location without installing the app.</p>
+    <form id="trackForm">
+      <label for="shareId">TRACKING SESSION ID</label>
+      <input id="shareId" name="id" type="text" placeholder="sn_..." autocomplete="off" required />
+      <button type="submit">Open Live Map</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById('trackForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var val = (document.getElementById('shareId').value || '').trim();
+      if (val) {
+        window.location.href = '/track?id=' + encodeURIComponent(val);
+      }
+    });
+  </script>
+</body>
+</html>

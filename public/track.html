@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <title>SafeNest Live Safety Tracker</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <style>
+    :root {
+      --bg-primary: #FBF9F5;
+      --bg-secondary: #F3EFE8;
+      --bg-ivory: #F7F3E7;
+      --surface: #FFFFFF;
+      --charcoal: #191C21;
+      --slate: #4B5162;
+      --muted: #848C9E;
+      --peach: #FB923C;
+      --peach-dark: #EA580C;
+      --green: #059669;
+      --teal: #0D9488;
+      --coral: #E11D48;
+      --border: rgba(25, 28, 33, 0.10);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-primary);
+      color: var(--charcoal);
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px 16px 48px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--peach);
+    }
+    .brand-name {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 2px;
+    }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+    .badge-sos { background: rgba(225, 29, 72, 0.12); color: var(--coral); border: 1px solid rgba(225, 29, 72, 0.35); }
+    .badge-live { background: rgba(13, 148, 136, 0.12); color: var(--teal); border: 1px solid rgba(13, 148, 136, 0.30); }
+    .badge-safe { background: rgba(5, 150, 105, 0.12); color: var(--green); border: 1px solid rgba(5, 150, 105, 0.30); }
+    .badge-revoked { background: rgba(25, 28, 33, 0.08); color: var(--slate); border: 1px solid var(--border); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 6px 24px rgba(25, 28, 33, 0.04);
+    }
+    .alert-banner {
+      border-radius: 16px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .alert-sos {
+      background: rgba(225, 29, 72, 0.08);
+      border: 1px solid rgba(225, 29, 72, 0.35);
+    }
+    .alert-live {
+      background: rgba(5, 150, 105, 0.07);
+      border: 1px solid rgba(5, 150, 105, 0.25);
+    }
+    .alert-warn {
+      background: rgba(234, 88, 12, 0.08);
+      border: 1px solid rgba(234, 88, 12, 0.30);
+    }
+    .route-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--slate);
+      font-weight: 600;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .legend-swatch {
+      width: 14px;
+      height: 4px;
+      border-radius: 2px;
+    }
+    .alert-title {
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .alert-sub {
+      font-size: 12px;
+      color: var(--slate);
+      margin-top: 2px;
+    }
+    #map {
+      width: 100%;
+      height: 320px;
+      border-radius: 16px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .map-fallback {
+      width: 100%;
+      height: 220px;
+      border-radius: 16px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-align: center;
+      padding: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    @media (min-width: 560px) {
+      .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    .metric {
+      background: var(--bg-ivory);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .metric-label {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .metric-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--charcoal);
+      word-break: break-word;
+    }
+    .section-title {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      color: var(--teal);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .detail-row:last-child { border-bottom: none; }
+    .detail-key { color: var(--slate); font-weight: 600; }
+    .detail-val { color: var(--charcoal); font-weight: 700; text-align: right; }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    .btn {
+      flex: 1;
+      min-width: 140px;
+      text-align: center;
+      text-decoration: none;
+      padding: 13px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      border: none;
+    }
+    .btn-primary { background: var(--teal); color: #FFFFFF; }
+    .btn-danger { background: var(--coral); color: #FFFFFF; }
+    .btn-secondary { background: var(--bg-secondary); color: var(--charcoal); border: 1px solid var(--border); }
+    .state-box {
+      text-align: center;
+      padding: 36px 20px;
+    }
+    .state-box h2 { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
+    .state-box p { font-size: 14px; color: var(--slate); line-height: 1.5; max-width: 420px; margin: 0 auto 14px; }
+    .hidden { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">SAFENEST LIVE PORTAL</span>
+      </div>
+      <span id="statusBadge" class="status-badge badge-revoked">CONNECTING</span>
+    </header>
+
+    <section id="loadingView" class="card state-box">
+      <h2>Connecting to Safety Stream...</h2>
+      <p>Validating bearer link and fetching live encrypted telemetry.</p>
+    </section>
+
+    <section id="revokedView" class="card state-box hidden">
+      <h2 id="revokedTitle">Tracking Link Revoked or Unavailable</h2>
+      <p id="revokedDesc">
+        Location sharing was stopped by the SafeNest user or this link is invalid/expired. Coordinate data has been purged and is no longer accessible.
+      </p>
+      <a href="/" class="btn btn-secondary" style="display:inline-block;max-width:220px;">Enter Another ID</a>
+    </section>
+
+    <main id="activeView" class="hidden">
+      <div id="alertBanner" class="alert-banner alert-live">
+        <div>
+          <div id="alertTitle" class="alert-title">Live Safety Stream Active</div>
+          <div id="alertSub" class="alert-sub">Monitoring real-time movement updates</div>
+        </div>
+        <div id="lastPingPill" class="status-badge badge-live">LIVE</div>
+      </div>
+
+      <div id="deviationBanner" class="alert-banner alert-live hidden">
+        <div>
+          <div id="deviationTitle" class="alert-title">Route Deviation Status</div>
+          <div id="deviationSub" class="alert-sub">Monitoring planned route corridor</div>
+        </div>
+        <span id="deviationPill" class="status-badge badge-live">ON ROUTE</span>
+      </div>
+
+      <div class="card">
+        <div id="map"></div>
+        <div id="routeLegend" class="route-legend hidden">
+          <span class="legend-item"><span class="legend-swatch" style="background:#0D9488;"></span>Planned Route</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#EA580C;"></span>Actual Movement</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#059669;border-radius:50%;width:8px;height:8px;"></span>Pickup</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#E11D48;border-radius:50%;width:8px;height:8px;"></span>Destination</span>
+        </div>
+        <div id="mapFallback" class="map-fallback hidden">
+          <strong>Live GPS Coordinates</strong>
+          <span id="fallbackCoords" class="mono"></span>
+          <span style="font-size:12px;color:#4B5162;">Interactive map tiles unavailable; coordinates update live below.</span>
+        </div>
+
+        <div class="grid">
+          <div class="metric">
+            <div class="metric-label">Coordinates</div>
+            <div id="coordsVal" class="metric-val mono">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Accuracy</div>
+            <div id="accVal" class="metric-val">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Movement</div>
+            <div id="speedVal" class="metric-val">—</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Last Updated</div>
+            <div id="updatedVal" class="metric-val">—</div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <a id="directionsBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Open in Google Maps</a>
+          <a href="tel:112" class="btn btn-danger">Call Emergency (112)</a>
+        </div>
+      </div>
+
+      <section id="journeyCard" class="card hidden">
+        <div class="section-title">Journey & Vehicle Details</div>
+        <div id="journeyRows"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (function () {
+      var DB_PROD = 'https://safenest-98008-default-rtdb.asia-southeast1.firebasedatabase.app';
+      var DB_NS = 'safenest-98008-default-rtdb';
+
+      function getShareIdFromUrl() {
+        var params = new URLSearchParams(window.location.search);
+        var qId = params.get('id');
+        if (qId) return qId.trim();
+        var parts = window.location.pathname.split('/').filter(Boolean);
+        if (parts.length >= 2 && parts[0] === 'track') {
+          return decodeURIComponent(parts[1]).trim();
+        }
+        return '';
+      }
+
+      function isValidShareId(id) {
+        return /^sn_[a-z0-9]+_[a-z0-9]{10,}$/i.test(id);
+      }
+
+      function getDbBaseUrl() {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('emulator') === '1' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
+          var host = params.get('dbHost') || '127.0.0.1:9000';
+          return 'http://' + host;
+        }
+        return DB_PROD;
+      }
+
+      function buildSessionEndpoint(shareId) {
+        var base = getDbBaseUrl();
+        var suffix = base.indexOf('http://') === 0 ? ('?ns=' + DB_NS) : '';
+        return base + '/live_locations/' + encodeURIComponent(shareId) + '.json' + suffix;
+      }
+
+      var loadingView = document.getElementById('loadingView');
+      var revokedView = document.getElementById('revokedView');
+      var activeView = document.getElementById('activeView');
+      var statusBadge = document.getElementById('statusBadge');
+      var alertBanner = document.getElementById('alertBanner');
+      var alertTitle = document.getElementById('alertTitle');
+      var alertSub = document.getElementById('alertSub');
+      var lastPingPill = document.getElementById('lastPingPill');
+      var coordsVal = document.getElementById('coordsVal');
+      var accVal = document.getElementById('accVal');
+      var speedVal = document.getElementById('speedVal');
+      var updatedVal = document.getElementById('updatedVal');
+      var directionsBtn = document.getElementById('directionsBtn');
+      var journeyCard = document.getElementById('journeyCard');
+      var journeyRows = document.getElementById('journeyRows');
+      var deviationBanner = document.getElementById('deviationBanner');
+      var deviationTitle = document.getElementById('deviationTitle');
+      var deviationSub = document.getElementById('deviationSub');
+      var deviationPill = document.getElementById('deviationPill');
+      var routeLegend = document.getElementById('routeLegend');
+      var mapEl = document.getElementById('map');
+      var mapFallback = document.getElementById('mapFallback');
+      var fallbackCoords = document.getElementById('fallbackCoords');
+
+      var shareId = getShareIdFromUrl();
+      var pollTimer = null;
+      var tickTimer = null;
+      var eventSource = null;
+      var latestSession = null;
+      var trailPoints = [];
+      var didFitRouteBounds = false;
+
+      var map = null;
+      var marker = null;
+      var accuracyCircle = null;
+      var polyline = null;
+      var plannedPolyline = null;
+      var pickupMarker = null;
+      var destMarker = null;
+
+      function clearSensitiveState() {
+        latestSession = null;
+        trailPoints = [];
+        didFitRouteBounds = false;
+        coordsVal.textContent = '—';
+        fallbackCoords.textContent = '';
+        deviationBanner.classList.add('hidden');
+        routeLegend.classList.add('hidden');
+        if (map) {
+          if (marker) { map.removeLayer(marker); marker = null; }
+          if (accuracyCircle) { map.removeLayer(accuracyCircle); accuracyCircle = null; }
+          if (polyline) { map.removeLayer(polyline); polyline = null; }
+          if (plannedPolyline) { map.removeLayer(plannedPolyline); plannedPolyline = null; }
+          if (pickupMarker) { map.removeLayer(pickupMarker); pickupMarker = null; }
+          if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+        }
+      }
+
+      function showRevoked(title, desc) {
+        if (eventSource) { eventSource.close(); eventSource = null; }
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+        clearSensitiveState();
+        loadingView.classList.add('hidden');
+        activeView.classList.add('hidden');
+        revokedView.classList.remove('hidden');
+        statusBadge.textContent = 'REVOKED';
+        statusBadge.className = 'status-badge badge-revoked';
+        if (title) document.getElementById('revokedTitle').textContent = title;
+        if (desc) document.getElementById('revokedDesc').textContent = desc;
+      }
+
+      function escapeText(v) {
+        return String(v == null ? '' : v);
+      }
+
+      function addDetailRow(container, key, val) {
+        if (val === undefined || val === null || val === '') return;
+        var row = document.createElement('div');
+        row.className = 'detail-row';
+        var k = document.createElement('span');
+        k.className = 'detail-key';
+        k.textContent = key;
+        var v = document.createElement('span');
+        v.className = 'detail-val';
+        v.textContent = escapeText(val);
+        row.appendChild(k);
+        row.appendChild(v);
+        container.appendChild(row);
+      }
+
+      function formatDist(m) {
+        var n = Number(m);
+        if (!isFinite(n) || n <= 0) return '';
+        return n < 1000 ? Math.round(n) + ' m' : (n / 1000).toFixed(1) + ' km';
+      }
+
+      function formatDur(secs) {
+        var mins = Math.max(1, Math.round(Number(secs) / 60));
+        if (mins < 60) return mins + ' min';
+        var h = Math.floor(mins / 60);
+        var r = mins % 60;
+        return r > 0 ? h + ' hr ' + r + ' min' : h + ' hr';
+      }
+
+      function updateMap(lat, lng, accuracy, isSos, sessionTrail, journey, deviation) {
+        if (typeof window.L === 'undefined') {
+          mapEl.classList.add('hidden');
+          mapFallback.classList.remove('hidden');
+          fallbackCoords.textContent = lat.toFixed(5) + ', ' + lng.toFixed(5);
+          return;
+        }
+
+        mapEl.classList.remove('hidden');
+        mapFallback.classList.add('hidden');
+
+        var isEscalatedDev = deviation && deviation.status === 'escalated';
+        var color = (isSos || isEscalatedDev) ? '#E11D48' : '#059669';
+        var actualColor = (isSos || isEscalatedDev) ? '#E11D48' : '#EA580C';
+
+        if (!map) {
+          map = window.L.map('map').setView([lat, lng], 16);
+          window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap contributors'
+          }).addTo(map);
+        } else if (!journey || !journey.plannedRoute || didFitRouteBounds) {
+          map.panTo([lat, lng], { animate: true });
+        }
+
+        // Render planned route polyline + pickup/destination markers when present
+        var plannedCoords = [];
+        if (journey && Array.isArray(journey.plannedRoute) && journey.plannedRoute.length >= 2) {
+          for (var r = 0; r < journey.plannedRoute.length; r++) {
+            var rp = journey.plannedRoute[r];
+            if (rp && typeof rp.latitude === 'number' && typeof rp.longitude === 'number') {
+              plannedCoords.push([rp.latitude, rp.longitude]);
+            }
+          }
+        }
+
+        if (plannedCoords.length >= 2) {
+          routeLegend.classList.remove('hidden');
+          if (!plannedPolyline) {
+            plannedPolyline = window.L.polyline(plannedCoords, {
+              color: '#0D9488',
+              weight: 4,
+              dashArray: '8, 6',
+              opacity: 0.85
+            }).addTo(map);
+          } else {
+            plannedPolyline.setLatLngs(plannedCoords);
+          }
+
+          if (!didFitRouteBounds) {
+            didFitRouteBounds = true;
+            try {
+              map.fitBounds(plannedPolyline.getBounds().extend([lat, lng]), { padding: [28, 28] });
+            } catch (e) {}
+          }
+        } else {
+          routeLegend.classList.add('hidden');
+          if (plannedPolyline) { map.removeLayer(plannedPolyline); plannedPolyline = null; }
+        }
+
+        if (journey && journey.pickupCoords && typeof journey.pickupCoords.latitude === 'number') {
+          var pLatLng = [journey.pickupCoords.latitude, journey.pickupCoords.longitude];
+          if (!pickupMarker) {
+            pickupMarker = window.L.circleMarker(pLatLng, {
+              radius: 7,
+              color: '#FFFFFF',
+              weight: 2,
+              fillColor: '#059669',
+              fillOpacity: 1
+            }).bindPopup('Pickup: ' + escapeText(journey.pickup)).addTo(map);
+          } else {
+            pickupMarker.setLatLng(pLatLng);
+          }
+        }
+
+        if (journey && journey.destinationCoords && typeof journey.destinationCoords.latitude === 'number') {
+          var dLatLng = [journey.destinationCoords.latitude, journey.destinationCoords.longitude];
+          if (!destMarker) {
+            destMarker = window.L.circleMarker(dLatLng, {
+              radius: 7,
+              color: '#FFFFFF',
+              weight: 2,
+              fillColor: '#E11D48',
+              fillOpacity: 1
+            }).bindPopup('Destination: ' + escapeText(journey.destination)).addTo(map);
+          } else {
+            destMarker.setLatLng(dLatLng);
+          }
+        }
+
+        if (!marker) {
+          marker = window.L.circleMarker([lat, lng], {
+            radius: 9,
+            color: '#FFFFFF',
+            weight: 3,
+            fillColor: color,
+            fillOpacity: 1
+          }).addTo(map);
+        } else {
+          marker.setLatLng([lat, lng]);
+          marker.setStyle({ fillColor: color });
+        }
+
+        var radius = Math.max(15, Number(accuracy) || 20);
+        if (!accuracyCircle) {
+          accuracyCircle = window.L.circle([lat, lng], {
+            radius: radius,
+            color: color,
+            weight: 1.5,
+            fillColor: color,
+            fillOpacity: 0.14
+          }).addTo(map);
+        } else {
+          accuracyCircle.setLatLng([lat, lng]);
+          accuracyCircle.setRadius(radius);
+          accuracyCircle.setStyle({ color: color, fillColor: color });
+        }
+
+        var pts = [];
+        if (Array.isArray(sessionTrail) && sessionTrail.length > 0) {
+          for (var i = 0; i < sessionTrail.length; i++) {
+            var p = sessionTrail[i];
+            if (p && typeof p.latitude === 'number' && typeof p.longitude === 'number') {
+              pts.push([p.latitude, p.longitude]);
+            }
+          }
+        }
+        var lastTrail = pts.length ? pts[pts.length - 1] : null;
+        if (!lastTrail || lastTrail[0] !== lat || lastTrail[1] !== lng) {
+          pts.push([lat, lng]);
+        }
+        trailPoints = pts;
+
+        if (trailPoints.length >= 2) {
+          if (!polyline) {
+            polyline = window.L.polyline(trailPoints, { color: actualColor, weight: 4, opacity: 0.85 }).addTo(map);
+          } else {
+            polyline.setLatLngs(trailPoints);
+            polyline.setStyle({ color: actualColor });
+          }
+        }
+      }
+
+      function renderSession(session) {
+        if (!session || session.status === 'revoked' || session.status === 'expired') {
+          showRevoked(
+            'Tracking Link Revoked',
+            'The user ended location sharing and coordinates have been purged.'
+          );
+          return;
+        }
+
+        latestSession = session;
+        loadingView.classList.add('hidden');
+        revokedView.classList.add('hidden');
+        activeView.classList.remove('hidden');
+
+        var isSos = session.status === 'sos' || Boolean(session.isSOS);
+        var isSafe = session.status === 'resolved' || Boolean(session.journey && session.journey.arrivedSafely);
+
+        if (isSos) {
+          statusBadge.textContent = session.escalatedAt ? 'OVERDUE SOS' : 'SOS ACTIVE';
+          statusBadge.className = 'status-badge badge-sos';
+          alertBanner.className = 'alert-banner alert-sos';
+          alertTitle.textContent = session.escalatedAt
+            ? 'Overdue Safety Escalation — SOS Active'
+            : 'Emergency SOS Protocol Active';
+          alertSub.textContent = (session.userName || 'SafeNest User') + ' triggered emergency live tracking' +
+            (session.note ? ' • ' + session.note : '');
+        } else if (isSafe) {
+          statusBadge.textContent = 'ARRIVED SAFE';
+          statusBadge.className = 'status-badge badge-safe';
+          alertBanner.className = 'alert-banner alert-live';
+          alertTitle.textContent = 'Safe Arrival Confirmed';
+          alertSub.textContent = (session.userName || 'SafeNest User') + ' marked safe arrival (stream still active until stopped)';
+        } else {
+          statusBadge.textContent = 'LIVE TRACKING';
+          statusBadge.className = 'status-badge badge-live';
+          alertBanner.className = 'alert-banner alert-live';
+          alertTitle.textContent = 'Live Safety Telemetry Active';
+          alertSub.textContent = 'Sharing by ' + (session.userName || 'SafeNest User') + (session.note ? ' • ' + session.note : '');
+        }
+
+        var lat = Number(session.latitude);
+        var lng = Number(session.longitude);
+        coordsVal.textContent = lat.toFixed(5) + ', ' + lng.toFixed(5);
+        accVal.textContent = session.accuracy ? '±' + Math.round(session.accuracy) + ' m' : 'Balanced';
+
+        var speedKmh = typeof session.speed === 'number' && session.speed > 0
+          ? (session.speed * 3.6).toFixed(1) + ' km/h'
+          : 'Stationary';
+        var trailCount = Array.isArray(session.trail) ? session.trail.length : trailPoints.length;
+        speedVal.textContent = speedKmh + (trailCount > 1 ? ' (' + trailCount + ' pts)' : '');
+
+        var updatedAt = Number(session.updatedAt) || Date.now();
+        updatedVal.textContent = new Date(updatedAt).toLocaleTimeString();
+
+        directionsBtn.href = 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng;
+
+        if (session.journey) {
+          journeyCard.classList.remove('hidden');
+          journeyRows.innerHTML = '';
+          var j = session.journey;
+          addDetailRow(journeyRows, 'Trip Type', j.journeyName);
+          addDetailRow(journeyRows, 'Pickup', j.pickup);
+          addDetailRow(journeyRows, 'Destination', j.destination);
+          if (j.routeDistanceMeters) {
+            addDetailRow(
+              journeyRows,
+              'Planned Route',
+              formatDist(j.routeDistanceMeters) + (j.routeDurationSeconds ? ' • ~' + formatDur(j.routeDurationSeconds) : '')
+            );
+          }
+          addDetailRow(journeyRows, 'Vehicle Plate', j.vehiclePlate);
+          addDetailRow(journeyRows, 'Vehicle Model', j.vehicleModel);
+          addDetailRow(journeyRows, 'Driver Name', j.driverName);
+          addDetailRow(journeyRows, 'Driver Phone', j.driverPhone);
+          addDetailRow(journeyRows, 'Booking Ref', j.rideReference);
+          if (j.etaTimestamp) {
+            addDetailRow(journeyRows, 'Expected Arrival', new Date(j.etaTimestamp).toLocaleTimeString());
+          }
+          addDetailRow(journeyRows, 'Notes', j.notes);
+          addDetailRow(journeyRows, 'Arrival Status', j.arrivedSafely ? 'Confirmed Safe' : 'En Route');
+        } else {
+          journeyCard.classList.add('hidden');
+        }
+
+        if (session.deviation && session.deviation.status) {
+          deviationBanner.classList.remove('hidden');
+          var d = session.deviation;
+          var dDist = Math.round(Number(d.distanceMeters) || 0);
+          if (d.status === 'escalated') {
+            deviationBanner.className = 'alert-banner alert-sos';
+            deviationTitle.textContent = 'Route Deviation Alert Escalated';
+            deviationSub.textContent = 'Moved ' + dDist + 'm off planned route without safe confirmation.';
+            deviationPill.textContent = 'DEVIATED';
+            deviationPill.className = 'status-badge badge-sos';
+          } else if (d.status === 'awaiting_confirmation') {
+            deviationBanner.className = 'alert-banner alert-warn';
+            deviationTitle.textContent = 'Route Deviation Check In Progress';
+            deviationSub.textContent = dDist + 'm off planned route — waiting for rider confirmation.';
+            deviationPill.textContent = 'CHECKING';
+            deviationPill.className = 'status-badge badge-sos';
+          } else if (d.status === 'acknowledged_safe') {
+            deviationBanner.className = 'alert-banner alert-live';
+            deviationTitle.textContent = 'Intentional Detour Confirmed Safe';
+            deviationSub.textContent = 'Rider confirmed they are safe (' + dDist + 'm off original route).';
+            deviationPill.textContent = 'DETOUR SAFE';
+            deviationPill.className = 'status-badge badge-safe';
+          } else {
+            deviationBanner.className = 'alert-banner alert-live';
+            deviationTitle.textContent = 'Planned Route Corridor Active';
+            deviationSub.textContent = dDist + 'm from planned route.';
+            deviationPill.textContent = 'ON ROUTE';
+            deviationPill.className = 'status-badge badge-live';
+          }
+        } else {
+          deviationBanner.classList.add('hidden');
+        }
+
+        updateMap(lat, lng, session.accuracy, isSos, session.trail, session.journey, session.deviation);
+      }
+
+      async function fetchOnce() {
+        try {
+          var res = await fetch(buildSessionEndpoint(shareId), { cache: 'no-store' });
+          if (res.status === 401 || res.status === 403 || res.status === 404) {
+            showRevoked();
+            return;
+          }
+          var data = await res.json();
+          if (!data || data.error) {
+            showRevoked();
+            return;
+          }
+          renderSession(data);
+        } catch (err) {
+          // Keep last state briefly on transient network hiccup unless revoked
+        }
+      }
+
+      function startStream() {
+        if (!shareId || !isValidShareId(shareId)) {
+          showRevoked(
+            'Invalid Tracking Link',
+            'This SafeNest tracking URL is missing a valid unguessable session identifier.'
+          );
+          return;
+        }
+
+        void fetchOnce();
+
+        if (typeof window.EventSource !== 'undefined') {
+          try {
+            eventSource = new EventSource(buildSessionEndpoint(shareId));
+            eventSource.addEventListener('put', function (ev) {
+              try {
+                var parsed = JSON.parse(ev.data);
+                if (!parsed || parsed.data === null) {
+                  showRevoked();
+                } else if (parsed.path === '/' && parsed.data) {
+                  renderSession(parsed.data);
+                } else {
+                  void fetchOnce();
+                }
+              } catch (e) {}
+            });
+            eventSource.addEventListener('patch', function () {
+              void fetchOnce();
+            });
+            eventSource.addEventListener('auth_revoked', function () {
+              showRevoked();
+            });
+          } catch (e) {
+            // Polling fallback below handles updates
+          }
+        }
+
+        pollTimer = setInterval(fetchOnce, 4000);
+        tickTimer = setInterval(function () {
+          if (latestSession && latestSession.updatedAt) {
+            var secs = Math.max(0, Math.floor((Date.now() - latestSession.updatedAt) / 1000));
+            lastPingPill.textContent = secs <= 2 ? 'LIVE NOW' : secs + 's AGO';
+          }
+        }, 1000);
+      }
+
+      startStream();
+    })();
+  </script>
+</body>
+</html>

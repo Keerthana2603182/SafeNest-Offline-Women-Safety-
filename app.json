@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Safenest",
+    "name": "SafeNest",
     "slug": "Safenest",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -14,7 +14,7 @@
       "package": "com.safenest.app",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#0A0C10",
+        "backgroundColor": "#F7F3E7",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -27,7 +27,11 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -39,9 +43,14 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0A0C10",
+          "backgroundColor": "#F7F3E7",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 96
+          "imageWidth": 196,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#F7F3E7",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       "expo-secure-store",
@@ -49,8 +58,11 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow SafeNest to use your location for emergency tracking and safety features.",
-          "locationWhenInUsePermission": "Allow SafeNest to access your location to show where you are during an emergency."
+          "locationAlwaysAndWhenInUsePermission": "Allow SafeNest to access your location in the background so your emergency contacts can track you during active SOS or journeys.",
+          "locationWhenInUsePermission": "Allow SafeNest to access your location to show where you are during an emergency.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [
@@ -61,7 +73,15 @@
             "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }\n-keep class androidx.work.impl.WorkDatabase { *; }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keep class * extends androidx.work.ListenableWorker { *; }"
           }
         }
-      ]
+      ],
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

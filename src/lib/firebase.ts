@@ -33,26 +33,43 @@ try {
   auth = getAuth(app);
 }
 
+let pendingAuthPromise: Promise<string> | null = null;
+
 /**
  * Ensures the client has an active authenticated session.
- * For users without a registered email account, Firebase Anonymous Authentication
- * is automatically initialized, binding session ownership to a real, cryptographically secure auth.uid.
+ * Waits for persisted auth hydration first, deduplicates concurrent calls,
+ * and falls back to Firebase Anonymous Authentication when needed.
  */
 export async function ensureAuthenticatedUser(): Promise<string> {
+  if (typeof (auth as Auth & { authStateReady?: () => Promise<void> }).authStateReady === 'function') {
+    await (auth as Auth & { authStateReady: () => Promise<void> }).authStateReady();
+  }
+
   const existingUser = auth.currentUser;
   if (existingUser) {
     return existingUser.uid;
   }
-  try {
-    const cred = await signInAnonymously(auth);
-    return cred.user.uid;
-  } catch (err) {
-    const fallbackUser = auth.currentUser;
-    if (fallbackUser) {
-      return (fallbackUser as { uid: string }).uid;
-    }
-    throw err;
+
+  if (pendingAuthPromise) {
+    return pendingAuthPromise;
   }
+
+  pendingAuthPromise = (async () => {
+    try {
+      const cred = await signInAnonymously(auth);
+      return cred.user.uid;
+    } catch (err) {
+      const fallbackUser = auth.currentUser;
+      if (fallbackUser) {
+        return (fallbackUser as { uid: string }).uid;
+      }
+      throw err;
+    } finally {
+      pendingAuthPromise = null;
+    }
+  })();
+
+  return pendingAuthPromise;
 }
 
 export { auth };

@@ -15,13 +15,16 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { DarkMapStyle, Palette, Radius, Spacing } from '@/constants/theme';
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { formatDistanceMeters, formatDurationSeconds } from '@/lib/route-deviation';
 import { LiveShareSession, subscribeToLiveLocation } from '@/lib/safety-service';
 
 // Safe platform-aware map loading
 let MapViewComponent: any = null;
 let MarkerComponent: any = null;
 let CircleComponent: any = null;
+let PolylineComponent: any = null;
 
 if (Platform.OS !== 'web') {
   try {
@@ -30,6 +33,7 @@ if (Platform.OS !== 'web') {
     MapViewComponent = Maps.default;
     MarkerComponent = Maps.Marker;
     CircleComponent = Maps.Circle;
+    PolylineComponent = Maps.Polyline;
   } catch {
     // Quiet fallback
   }
@@ -133,10 +137,7 @@ export default function LiveTrackingViewerScreen() {
           <Ionicons name="chevron-back" size={18} color={Palette.textPrimary} />
         </TouchableOpacity>
 
-        <View style={styles.brandPill}>
-          <View style={styles.brandDot} />
-          <Text style={styles.brandText}>SAFENEST</Text>
-        </View>
+        <SafeNestBrandBadge />
 
         <StatusBadge
           label={
@@ -190,7 +191,7 @@ export default function LiveTrackingViewerScreen() {
           )}
         </View>
         <TouchableOpacity style={styles.connectBtn} onPress={handleSearch} activeOpacity={0.82}>
-          <Ionicons name="navigate" size={16} color="#0A0C10" />
+          <Ionicons name="navigate" size={16} color="#FFFFFF" />
           <Text style={styles.connectBtnText}>Connect to Stream</Text>
         </TouchableOpacity>
       </View>
@@ -287,11 +288,50 @@ export default function LiveTrackingViewerScreen() {
                   longitudeDelta: 0.008,
                 }}
               >
+                {PolylineComponent &&
+                  session.journey?.plannedRoute &&
+                  session.journey.plannedRoute.length >= 2 && (
+                    <PolylineComponent
+                      coordinates={session.journey.plannedRoute}
+                      strokeColor={Palette.accentTeal}
+                      strokeWidth={4}
+                      lineDashPattern={[8, 4]}
+                    />
+                  )}
+                {PolylineComponent &&
+                  session.trail &&
+                  session.trail.length >= 2 && (
+                    <PolylineComponent
+                      coordinates={session.trail}
+                      strokeColor={
+                        isSOS || session.deviation?.status === 'escalated'
+                          ? Palette.accentCoral
+                          : Palette.accentPeachDark
+                      }
+                      strokeWidth={4}
+                    />
+                  )}
+                {MarkerComponent && session.journey?.pickupCoords && (
+                  <MarkerComponent
+                    coordinate={session.journey.pickupCoords}
+                    title="Pickup"
+                    description={session.journey.pickup}
+                    pinColor="green"
+                  />
+                )}
+                {MarkerComponent && session.journey?.destinationCoords && (
+                  <MarkerComponent
+                    coordinate={session.journey.destinationCoords}
+                    title="Destination"
+                    description={session.journey.destination}
+                    pinColor="red"
+                  />
+                )}
                 {CircleComponent && (
                   <CircleComponent
                     center={{ latitude: session.latitude, longitude: session.longitude }}
                     radius={Math.max(20, session.accuracy || 25)}
-                    fillColor={isSOS ? 'rgba(255, 59, 48, 0.18)' : 'rgba(0, 242, 254, 0.14)'}
+                    fillColor={isSOS ? 'rgba(225, 29, 72, 0.16)' : 'rgba(13, 148, 136, 0.14)'}
                     strokeColor={isSOS ? Palette.accentCoral : Palette.accentTeal}
                     strokeWidth={1.5}
                   />
@@ -305,7 +345,7 @@ export default function LiveTrackingViewerScreen() {
                     <View style={styles.customPin}>
                       <View style={[
                         styles.pinOuterPulse,
-                        { backgroundColor: isSOS ? 'rgba(255,59,48,0.38)' : 'rgba(0,242,254,0.38)' }
+                        { backgroundColor: isSOS ? 'rgba(225,29,72,0.35)' : 'rgba(13,148,136,0.35)' }
                       ]} />
                       <View style={[
                         styles.pinInnerCore,
@@ -361,12 +401,149 @@ export default function LiveTrackingViewerScreen() {
               <Text style={styles.telemetryChipLabel}>ACC</Text>
               <Text style={styles.telemetryChipValue}>±{Math.round(session.accuracy || 10)}m</Text>
             </View>
+            <View style={styles.telemetryChip}>
+              <Ionicons name="time-outline" size={12} color={Palette.accentTeal} />
+              <Text style={styles.telemetryChipLabel}>UPDATED</Text>
+              <Text style={styles.telemetryChipValue}>
+                {new Date(session.updatedAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </Text>
+            </View>
           </View>
+
+          {session.deviation && (
+            <View
+              style={[
+                styles.deviationBanner,
+                session.deviation.status === 'escalated' ||
+                session.deviation.status === 'awaiting_confirmation'
+                  ? styles.escalatedBanner
+                  : styles.deviationInfoBanner,
+              ]}
+            >
+              <Ionicons
+                name={
+                  session.deviation.status === 'escalated' ||
+                  session.deviation.status === 'awaiting_confirmation'
+                    ? 'alert-circle'
+                    : 'shield-checkmark'
+                }
+                size={16}
+                color={
+                  session.deviation.status === 'escalated' ||
+                  session.deviation.status === 'awaiting_confirmation'
+                    ? Palette.accentCoral
+                    : Palette.accentTeal
+                }
+              />
+              <Text
+                style={
+                  session.deviation.status === 'escalated' ||
+                  session.deviation.status === 'awaiting_confirmation'
+                    ? styles.escalatedText
+                    : styles.deviationInfoText
+                }
+              >
+                {session.deviation.status === 'escalated'
+                  ? `ROUTE DEVIATION ESCALATED: ${Math.round(session.deviation.distanceMeters)}m off planned route.`
+                  : session.deviation.status === 'awaiting_confirmation'
+                    ? `DEVIATION CHECK PENDING: Waiting for rider safety confirmation (${Math.round(session.deviation.distanceMeters)}m off route).`
+                    : session.deviation.status === 'acknowledged_safe'
+                      ? `DETOUR CONFIRMED SAFE by rider (${Math.round(session.deviation.distanceMeters)}m off planned route).`
+                      : session.deviation.status === 'drifting'
+                        ? `MONITORING GPS DRIFT (${Math.round(session.deviation.distanceMeters)}m from planned route).`
+                        : `ON PLANNED ROUTE (${Math.round(session.deviation.distanceMeters)}m offset).`}
+              </Text>
+            </View>
+          )}
+
+          {session.escalatedAt ? (
+            <View style={styles.escalatedBanner}>
+              <Ionicons name="warning" size={16} color={Palette.accentCoral} />
+              <Text style={styles.escalatedText}>
+                OVERDUE ESCALATION: Safe Arrival Watch was not confirmed by ETA ({new Date(session.escalatedAt).toLocaleTimeString()}).
+              </Text>
+            </View>
+          ) : null}
+
+          {session.journey ? (
+            <View style={styles.journeyCard}>
+              <View style={styles.journeyCardHeader}>
+                <Text style={styles.journeyCardKicker}>
+                  JOURNEY &amp; CAB DETAILS • {session.journey.journeyName}
+                </Text>
+                {session.journey.arrivedSafely ? (
+                  <View style={styles.arrivedPill}>
+                    <Ionicons name="checkmark-circle" size={12} color={Palette.accentLime} />
+                    <Text style={styles.arrivedPillText}>ARRIVED SAFELY</Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.journeyRow}>
+                <Text style={styles.journeyLabel}>Route</Text>
+                <Text style={styles.journeyValue}>
+                  {session.journey.pickup} → {session.journey.destination}
+                </Text>
+              </View>
+              {(session.journey.vehicleModel || session.journey.vehiclePlate) ? (
+                <View style={styles.journeyRow}>
+                  <Text style={styles.journeyLabel}>Vehicle</Text>
+                  <Text style={styles.journeyValue}>
+                    {[session.journey.vehicleModel, session.journey.vehiclePlate].filter(Boolean).join(' • ')}
+                  </Text>
+                </View>
+              ) : null}
+              {session.journey.driverName ? (
+                <View style={styles.journeyRow}>
+                  <Text style={styles.journeyLabel}>Driver</Text>
+                  <Text style={styles.journeyValue}>
+                    {session.journey.driverName}
+                    {session.journey.driverPhone ? ` (${session.journey.driverPhone})` : ''}
+                  </Text>
+                </View>
+              ) : null}
+              {session.journey.rideReference ? (
+                <View style={styles.journeyRow}>
+                  <Text style={styles.journeyLabel}>Booking Ref</Text>
+                  <Text style={styles.journeyValue}>{session.journey.rideReference}</Text>
+                </View>
+              ) : null}
+              {session.journey.routeDistanceMeters ? (
+                <View style={styles.journeyRow}>
+                  <Text style={styles.journeyLabel}>Planned Route</Text>
+                  <Text style={styles.journeyValue}>
+                    {formatDistanceMeters(session.journey.routeDistanceMeters)} • ~
+                    {formatDurationSeconds(session.journey.routeDurationSeconds || 0)}
+                  </Text>
+                </View>
+              ) : null}
+              {session.journey.etaTimestamp ? (
+                <View style={styles.journeyRow}>
+                  <Text style={styles.journeyLabel}>Expected ETA</Text>
+                  <Text style={styles.journeyValue}>
+                    {new Date(session.journey.etaTimestamp).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </Text>
+                </View>
+              ) : null}
+              {session.journey.notes ? (
+                <View style={styles.journeyRow}>
+                  <Text style={styles.journeyLabel}>Notes</Text>
+                  <Text style={styles.journeyValue}>{session.journey.notes}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           {/* Action Buttons */}
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.actionBtnPrimary} onPress={openDirections} activeOpacity={0.82}>
-              <Ionicons name="navigate-outline" size={18} color="#0A0C10" />
+              <Ionicons name="navigate-outline" size={18} color="#FFFFFF" />
               <Text style={styles.actionBtnPrimaryText}>Get Directions</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.actionBtnDanger} onPress={callEmergency} activeOpacity={0.82}>
@@ -461,6 +638,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.borderGlass,
   },
+  brandLogoImg: {
+    width: 20,
+    height: 20,
+  },
   brandDot: {
     width: 6,
     height: 6,
@@ -484,7 +665,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     backgroundColor: Palette.accentTealSoft,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.25)',
+    borderColor: 'rgba(13, 148, 136, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.three,
@@ -542,7 +723,7 @@ const styles = StyleSheet.create({
   },
   inputRowFocused: {
     borderColor: Palette.accentTeal,
-    backgroundColor: 'rgba(0, 242, 254, 0.05)',
+    backgroundColor: 'rgba(13, 148, 136, 0.06)',
   },
   inputIcon: {
     flexShrink: 0,
@@ -568,7 +749,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   connectBtnText: {
-    color: '#0A0C10',
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -586,7 +767,7 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     backgroundColor: Palette.accentTealSoft,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.25)',
+    borderColor: 'rgba(13, 148, 136, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -722,10 +903,10 @@ const styles = StyleSheet.create({
   pingBadge: {
     paddingVertical: 4,
     paddingHorizontal: 10,
-    backgroundColor: 'rgba(0, 242, 254, 0.1)',
+    backgroundColor: 'rgba(13, 148, 136, 0.10)',
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.25)',
+    borderColor: 'rgba(13, 148, 136, 0.25)',
   },
   pingText: {
     color: Palette.accentTeal,
@@ -791,7 +972,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(10, 12, 16, 0.9)',
+    backgroundColor: 'rgba(251, 249, 245, 0.94)',
     paddingVertical: 6,
     paddingHorizontal: 11,
     borderRadius: Radius.full,
@@ -808,12 +989,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: 12,
-    backgroundColor: 'rgba(0, 242, 254, 0.15)',
+    backgroundColor: 'rgba(13, 148, 136, 0.14)',
     borderRadius: Radius.sm,
     paddingVertical: 3,
     paddingHorizontal: 8,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.3)',
+    borderColor: 'rgba(13, 148, 136, 0.30)',
   },
   mapCornerText: {
     color: Palette.accentTeal,
@@ -849,6 +1030,100 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: Platform.select({ ios: 'Courier', default: 'monospace' }),
   },
+  escalatedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.accentCoralSoft,
+    borderWidth: 1,
+    borderColor: Palette.borderCoral,
+    borderRadius: Radius.md,
+    padding: 12,
+  },
+  deviationBanner: {
+    borderRadius: Radius.md,
+  },
+  deviationInfoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(13, 148, 136, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(13, 148, 136, 0.25)',
+    borderRadius: Radius.md,
+    padding: 12,
+  },
+  deviationInfoText: {
+    flex: 1,
+    color: Palette.accentTeal,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  escalatedText: {
+    flex: 1,
+    color: Palette.accentCoral,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  journeyCard: {
+    backgroundColor: Palette.bgElevated,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Palette.borderSubtle,
+    padding: 14,
+    gap: 8,
+  },
+  journeyCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 2,
+  },
+  journeyCardKicker: {
+    color: Palette.accentTeal,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  arrivedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.accentLimeSoft,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: Radius.full,
+  },
+  arrivedPillText: {
+    color: Palette.accentLime,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  journeyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 3,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.borderSubtle,
+  },
+  journeyLabel: {
+    color: Palette.textMuted,
+    fontSize: 12,
+    fontWeight: '600',
+    minWidth: 84,
+  },
+  journeyValue: {
+    flex: 1,
+    color: Palette.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'right',
+  },
 
   /* Action Buttons */
   actionRow: {
@@ -866,7 +1141,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   actionBtnPrimaryText: {
-    color: '#0A0C10',
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
   },
@@ -899,9 +1174,9 @@ const styles = StyleSheet.create({
     width: 92,
     height: 92,
     borderRadius: 46,
-    backgroundColor: 'rgba(0, 242, 254, 0.06)',
+    backgroundColor: 'rgba(13, 148, 136, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.12)',
+    borderColor: 'rgba(13, 148, 136, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -911,7 +1186,7 @@ const styles = StyleSheet.create({
     borderRadius: 34,
     backgroundColor: Palette.accentTealSoft,
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.25)',
+    borderColor: 'rgba(13, 148, 136, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },

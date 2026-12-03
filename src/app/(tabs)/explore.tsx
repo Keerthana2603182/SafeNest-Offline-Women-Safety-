@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { GlassCard } from '@/components/ui/glass-card';
+import { SafeNestBrandBadge } from '@/components/ui/safenest-brand';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TacticalButton } from '@/components/ui/tactical-button';
 import { Palette, Radius, Spacing } from '@/constants/theme';
@@ -38,132 +39,132 @@ interface Protocol {
 const PROTOCOLS: Protocol[] = [
   {
     id: 'stalker',
-    code: 'SEC-01',
-    title: 'Hostile Stalker & Follower Evasion',
+    code: 'GUIDE 01',
+    title: 'If You Are Being Followed',
     category: 'threat',
-    badge: 'HIGH THREAT',
+    badge: 'URGENT',
     badgeVariant: 'coral',
-    summary: 'Tactical countermeasures when suspecting vehicular or pedestrian surveillance/tracking.',
-    actionCallout: 'NEVER return home or enter dead-end alleys while pursued.',
+    summary: 'Steps to stay safe if someone is following you on foot or in a vehicle.',
+    actionCallout: 'Never go home or enter isolated areas while someone is following you.',
     steps: [
       {
         num: '01',
-        action: 'Confirm Observation Vector',
-        detail: 'Make three deliberate right turns or cross the boulevard. If the individual matches maneuvers, hostile tracking is verified.',
+        action: 'Check if You Are Followed',
+        detail: 'Cross the street or make three deliberate turns. If they mirror your path, move toward a busy area.',
       },
       {
         num: '02',
-        action: 'Relocate to Crowded Hardened Node',
-        detail: 'Seek high-visibility commercial sanctuaries: 24/7 pharmacies, hotel lobbies, transit stations, or gas stations.',
+        action: 'Go to a Busy Public Place',
+        detail: 'Head into an open store, pharmacy, hotel lobby, cafe, or police/transit station with staff around.',
       },
       {
         num: '03',
-        action: 'Arm SafeNest Silent Beacon',
-        detail: 'Transmit your live telemetry stream link to your Safe Circle with one tap from the Command Center.',
+        action: 'Start SOS or Live Sharing',
+        detail: 'Send your live location link to your Safe Circle from the Home or Live GPS screen.',
       },
       {
         num: '04',
-        action: 'Vocalize Perimeter Defense',
-        detail: 'If cornered, shout firmly in a deep frequency: "STEP BACK — STAY AWAY!" Sound attracts witnesses and breaks predator calculus.',
+        action: 'Speak Up Loudly',
+        detail: 'If approached, shout firmly "Step back — stay away!" to draw attention from nearby people.',
       },
     ],
     hotline: {
-      name: 'National Emergency Dispatch',
+      name: 'National Emergency',
       number: '112',
     },
   },
   {
     id: 'rideshare',
-    code: 'SEC-02',
-    title: 'Rideshare & Transit Verification',
+    code: 'GUIDE 02',
+    title: 'Rideshare & Cab Safety',
     category: 'transit',
     badge: 'TRANSIT',
     badgeVariant: 'teal',
-    summary: 'Pre-boarding vehicle authentication protocol and active transit surveillance.',
-    actionCallout: 'Always require the driver to state your name before entering.',
+    summary: 'Quick checks before and during a cab or rideshare trip.',
+    actionCallout: 'Always make sure the driver confirms your name before you get in.',
     steps: [
       {
         num: '01',
-        action: 'Visual Registration Match',
-        detail: 'Verify license plate characters, vehicle color, and driver face through the glass before touching door handles.',
+        action: 'Match the Vehicle',
+        detail: 'Check the license plate, car model, and driver photo before opening the door.',
       },
       {
         num: '02',
-        action: 'Driver Name Challenge',
-        detail: 'Ask "Who are you here for?" Never ask "Are you here for [Your Name]?" Force active verification.',
+        action: 'Verify Your Name',
+        detail: 'Ask "Who are you here to pick up?" rather than giving your name first.',
       },
       {
         num: '03',
-        action: 'Child-Lock Inspection',
-        detail: 'Check that rear door interior handles function freely immediately upon sitting in the passenger compartment.',
+        action: 'Check Door Locks',
+        detail: 'Verify that the rear door opens normally from the inside after getting in.',
       },
       {
         num: '04',
-        action: 'Arm Safe Arrival Sentinel',
-        detail: 'Set SafeNest arrival timer to expected ride duration + 5 minutes. If overdue, auto-escalation notifies contacts.',
+        action: 'Start Arrival Watch or Journey Mode',
+        detail: 'Set an expected arrival time so your trusted contacts are notified if you do not check in.',
       },
     ],
   },
   {
     id: 'defense',
-    code: 'SEC-03',
-    title: 'Close-Quarters Self Defense',
+    code: 'GUIDE 03',
+    title: 'Personal Self-Defense',
     category: 'defense',
-    badge: 'SURVIVAL',
+    badge: 'DEFENSE',
     badgeVariant: 'warning',
-    summary: 'Physical boundary preservation and anatomical vulnerability targeting under immediate duress.',
-    actionCallout: 'Your singular objective is escape, not engagement.',
+    summary: 'Core habits to create distance and escape a threatening situation.',
+    actionCallout: 'Your only goal is to create space and get away safely.',
     steps: [
       {
         num: '01',
-        action: 'Establish Reactionary Distance',
-        detail: 'Maintain at least 6 feet of clearance. Raise open palms to chest level in an assertive non-escalation stance.',
+        action: 'Keep Distance',
+        detail: 'Keep at least two arms lengths between you and the person, with open hands ready at chest level.',
       },
       {
         num: '02',
-        action: 'High-Impact Target Areas',
-        detail: 'If physically seized, deliver decisive force to soft anatomical targets: Eyes, windpipe, groin, or downward heel stomp on instep.',
+        action: 'Target Vulnerable Areas',
+        detail: 'If grabbed, strike eyes, nose, throat, or groin, or stomp firmly on the instep to break free.',
       },
       {
         num: '03',
-        action: 'Deploy Audible Siren',
-        detail: 'Trigger the SafeNest command center siren to project high-decibel disorientation sound waves.',
+        action: 'Trigger the Alarm',
+        detail: 'Use SOS on the Home screen to sound the loud alarm and notify contacts.',
       },
       {
         num: '04',
-        action: 'Shout "FIRE" Over "HELP"',
-        detail: 'Psychological emergency studies confirm shouts of "FIRE" yield 300% faster bystander engagement than generic cries.',
+        action: 'Shout for Help Clearly',
+        detail: 'Yelling specific words like "Call 112!" or "Fire!" quickly gets bystanders to look and intervene.',
       },
     ],
   },
   {
     id: 'medical',
-    code: 'SEC-04',
-    title: 'Trauma & Emergency First Response',
+    code: 'GUIDE 04',
+    title: 'Emergency First Aid',
     category: 'medical',
     badge: 'FIRST AID',
     badgeVariant: 'lime',
-    summary: 'Immediate field triage protocols for severe hemorrhage, syncope, and respiratory compromise.',
-    actionCallout: 'Direct firm pressure controls over 80% of severe bleeding.',
+    summary: 'Immediate steps for severe bleeding, fainting, or medical emergencies.',
+    actionCallout: 'Firm direct pressure stops most severe bleeding.',
     steps: [
       {
         num: '01',
-        action: 'Arterial Bleeding Control',
-        detail: 'Apply relentless direct pressure using clean fabric or tourniquet 2-3 inches above injury (avoiding joints).',
+        action: 'Stop Bleeding',
+        detail: 'Press firmly on the wound with clean cloth or gauze and hold steady pressure.',
       },
       {
         num: '02',
-        action: 'Airway Recovery Positioning',
-        detail: 'For unconscious breathing individuals, roll onto their left side with top knee bent to keep airway patent.',
+        action: 'Recovery Position',
+        detail: 'If someone is unconscious but breathing normally, gently roll them onto their side to keep airways clear.',
       },
       {
         num: '03',
-        action: 'Transmit GPS Coordinates',
-        detail: 'Read SafeNest latitude & longitude digits aloud to emergency medical dispatch for sub-meter ambulance routing.',
+        action: 'Share Your Coordinates',
+        detail: 'Copy or read your coordinates from the Live GPS screen to emergency responders.',
       },
     ],
     hotline: {
-      name: 'Ambulance Triage Relay',
+      name: 'Ambulance Helpline',
       number: '108',
     },
   },
@@ -208,37 +209,33 @@ export default function ExploreScreen() {
               <Ionicons name="chevron-back" size={16} color={Palette.textPrimary} />
             </TouchableOpacity>
           )}
-          <View style={styles.brandOrb}>
-            <Ionicons name="book" size={14} color={Palette.accentLime} />
-          </View>
-          <Text style={styles.brandTitle}>FIELD PROTOCOLS</Text>
+          <SafeNestBrandBadge variant="header" label="Safety Guides" logoSize={24} />
         </View>
 
-        <StatusBadge label="OFFLINE CACHED" variant="lime" pulse />
+        <StatusBadge label="Available Offline" variant="lime" />
       </View>
 
-      {/* Editorial Title */}
+      {/* Clean Header */}
       <View style={styles.titleSection}>
-        <Text style={styles.categoryLabel}>OPERATIONAL DOCTRINE</Text>
         <Text style={styles.headline}>Safety Protocols</Text>
         <Text style={styles.subtitle}>
-          Tactical field manuals, evasion procedures, and physiological crisis responses developed for high-stress scenarios.
+          Practical step-by-step guides and direct emergency numbers, saved offline.
         </Text>
       </View>
 
-      {/* Quick SOS Drill Banner */}
+      {/* Safe Arrival Shortcut */}
       <GlassCard variant="active" style={styles.drillBanner}>
         <View style={styles.drillBannerContent}>
           <View style={styles.drillIconWrapper}>
             <Ionicons name="timer-outline" size={24} color={Palette.accentLime} />
           </View>
           <View style={styles.drillTextWrapper}>
-            <Text style={styles.drillTitle}>Safe Arrival Sentinel</Text>
-            <Text style={styles.drillSubtitle}>Traveling solo tonight? Arm your automated countdown check-in.</Text>
+            <Text style={styles.drillTitle}>Safe Arrival Watch</Text>
+            <Text style={styles.drillSubtitle}>Set a check-in timer before heading out solo.</Text>
           </View>
         </View>
         <TacticalButton
-          label="ARM SENTINEL"
+          label="Start Arrival Watch"
           variant="primary"
           onPress={() => router.push('/timer')}
           style={styles.drillButton}
@@ -256,7 +253,7 @@ export default function ExploreScreen() {
           onPress={() => setSelectedCategory('all')}
         >
           <Text style={[styles.filterChipText, selectedCategory === 'all' && styles.filterChipTextActive]}>
-            ALL DIRECTIVES
+            All
           </Text>
         </TouchableOpacity>
 
@@ -265,7 +262,7 @@ export default function ExploreScreen() {
           onPress={() => setSelectedCategory('threat')}
         >
           <Text style={[styles.filterChipText, selectedCategory === 'threat' && styles.filterChipTextActive]}>
-            STALKER & THREAT
+            Stalker Safety
           </Text>
         </TouchableOpacity>
 
@@ -274,7 +271,7 @@ export default function ExploreScreen() {
           onPress={() => setSelectedCategory('transit')}
         >
           <Text style={[styles.filterChipText, selectedCategory === 'transit' && styles.filterChipTextActive]}>
-            RIDESHARE
+            Rideshare
           </Text>
         </TouchableOpacity>
 
@@ -283,7 +280,7 @@ export default function ExploreScreen() {
           onPress={() => setSelectedCategory('defense')}
         >
           <Text style={[styles.filterChipText, selectedCategory === 'defense' && styles.filterChipTextActive]}>
-            SELF-DEFENSE
+            Self-Defense
           </Text>
         </TouchableOpacity>
 
@@ -292,7 +289,7 @@ export default function ExploreScreen() {
           onPress={() => setSelectedCategory('medical')}
         >
           <Text style={[styles.filterChipText, selectedCategory === 'medical' && styles.filterChipTextActive]}>
-            FIRST AID
+            First Aid
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -326,7 +323,7 @@ export default function ExploreScreen() {
 
                 <View style={styles.expandRow}>
                   <Text style={styles.expandActionText}>
-                    {isExpanded ? 'COLLAPSE DIRECTIVE' : 'VIEW TACTICAL STEPS'}
+                    {isExpanded ? 'Hide Steps' : 'View Steps'}
                   </Text>
                   <Ionicons
                     name={isExpanded ? 'chevron-up' : 'chevron-down'}
@@ -365,7 +362,7 @@ export default function ExploreScreen() {
                     >
                       <Ionicons name="call" size={16} color={Palette.accentLime} />
                       <Text style={styles.hotlineText}>
-                        DISPATCH {protocol.hotline.name.toUpperCase()} ({protocol.hotline.number})
+                        Call {protocol.hotline.name} ({protocol.hotline.number})
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -376,14 +373,14 @@ export default function ExploreScreen() {
         })}
       </View>
 
-      {/* Emergency Hotlines Matrix */}
+      {/* Emergency Helplines */}
       <GlassCard variant="default" style={styles.hotlinesCard}>
         <View style={styles.hotlinesHeader}>
-          <Ionicons name="shield-checkmark" size={18} color={Palette.accentLime} />
-          <Text style={styles.hotlinesTitle}>NATIONAL DISPATCH CHANNELS</Text>
+          <Ionicons name="call" size={18} color={Palette.accentLime} />
+          <Text style={styles.hotlinesTitle}>EMERGENCY HELPLINES</Text>
         </View>
         <Text style={styles.hotlinesSubtitle}>
-          Direct emergency line telephonic connection. Bypasses cellular data networks.
+          Tap to dial directly, even without mobile data.
         </Text>
 
         <View style={styles.hotlineGrid}>
@@ -416,25 +413,18 @@ export default function ExploreScreen() {
             onPress={() => handleCallHotline('181')}
           >
             <Text style={styles.hotlineDial}>181</Text>
-            <Text style={styles.hotlineDesc}>Domestic Distress</Text>
+            <Text style={styles.hotlineDesc}>Domestic Help</Text>
           </TouchableOpacity>
         </View>
 
         <TacticalButton
-          label="Map Nearby Stations & Hospitals"
+          label="Find Nearby Help"
           variant="secondary"
           icon={<Ionicons name="location" size={15} color={Palette.accentLime} />}
           onPress={() => router.push('/nearby')}
           style={{ marginTop: 12, minHeight: 44 }}
         />
       </GlassCard>
-
-      {/* Footer Info */}
-      <View style={styles.footer}>
-        <Text style={styles.footerNote}>
-          ALL PROTOCOLS PERSISTED LOCALLY • ZERO NETWORK DEPENDENCY FOR CACHED DATA
-        </Text>
-      </View>
     </ScrollView>
   );
 }
@@ -466,7 +456,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: Palette.accentLimeSoft,
     borderWidth: 1,
-    borderColor: 'rgba(212, 255, 58, 0.25)',
+    borderColor: Palette.borderHighlight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -526,7 +516,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(212, 255, 58, 0.3)',
+    borderColor: Palette.borderHighlight,
   },
   drillTextWrapper: {
     flex: 1,

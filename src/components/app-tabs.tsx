@@ -36,9 +36,9 @@ export default function AppTabs() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: Palette.bgSecondary,
+          backgroundColor: Palette.bgSurface,
           borderTopWidth: 1,
-          borderTopColor: 'rgba(255, 255, 255, 0.07)',
+          borderTopColor: Palette.borderSubtle,
           height: Platform.select({ ios: 85, android: 68 }) ?? 68,
           paddingBottom: Platform.select({ ios: 28, android: 10 }) ?? 10,
           paddingTop: 8,

@@ -7,9 +7,10 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette, Radius, Spacing } from '@/constants/theme';
+import { ensureForegroundLocationPermission } from '@/lib/location-tracking';
+import { SafeNestBrandBadge } from './safenest-brand';
 import { TacticalButton } from './tactical-button';
 
 const STORAGE_KEY = 'safenest_onboarding_completed_v2';
@@ -29,7 +30,7 @@ const SLIDES = [
     title: 'Live Satellite\nMesh Tracking',
     description: 'Your trusted contacts stream your live GPS path directly inside any web browser or device. Unguessable bearer access ensures total privacy.',
     icon: 'navigate',
-    color: Palette.accentTeal,
+    color: Palette.accentPeach,
   },
   {
     step: '03',
@@ -65,13 +66,9 @@ export function OnboardingModal() {
     } catch {
       // Quiet
     }
-    // Proactively request foreground location permission
-    try {
-      await Location.requestForegroundPermissionsAsync();
-    } catch {
-      // Quiet
-    }
     setVisible(false);
+    // Request foreground location permission with clear denial message & Settings recovery
+    await ensureForegroundLocationPermission('emergency SOS and live safety tracking');
   }
 
   function handleNext() {
@@ -92,10 +89,7 @@ export function OnboardingModal() {
         <View style={styles.card}>
           {/* Header */}
           <View style={styles.topRow}>
-            <View style={styles.brandRow}>
-              <View style={styles.brandDot} />
-              <Text style={styles.brandName}>SAFENEST</Text>
-            </View>
+            <SafeNestBrandBadge variant="header" logoSize={26} />
             <TouchableOpacity onPress={handleDismiss} style={styles.skipBtn}>
               <Text style={styles.skipText}>Skip</Text>
             </TouchableOpacity>
@@ -146,7 +140,7 @@ export function OnboardingModal() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 10, 0.92)',
+    backgroundColor: 'rgba(25, 28, 33, 0.72)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.four,
@@ -154,7 +148,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: Palette.bgCard,
+    backgroundColor: Palette.bgPrimary,
     borderRadius: Radius.xl,
     padding: Spacing.four,
     borderWidth: 1,
@@ -165,23 +159,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Spacing.four,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  brandDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Palette.accentLime,
-  },
-  brandName: {
-    color: Palette.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 2,
   },
   skipBtn: {
     paddingVertical: 4,
@@ -248,7 +225,7 @@ const styles = StyleSheet.create({
   },
   dotInactive: {
     width: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: Palette.borderGlass,
   },
   actionBtn: {
     minWidth: 140,

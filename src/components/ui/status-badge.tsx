@@ -4,18 +4,19 @@ import { Palette, Radius } from '@/constants/theme';
 
 interface StatusBadgeProps {
   label: string;
-  variant?: 'teal' | 'lime' | 'coral' | 'neutral' | 'warning';
+  variant?: 'teal' | 'lime' | 'coral' | 'neutral' | 'warning' | 'peach';
   pulse?: boolean;
   style?: ViewStyle;
 }
 
 export function StatusBadge({ label, variant = 'teal', pulse = false, style }: StatusBadgeProps) {
   const colorMap = {
-    teal: { text: Palette.accentTeal, bg: Palette.accentTealSoft, border: 'rgba(0, 242, 254, 0.25)', dot: Palette.accentTeal },
-    lime: { text: Palette.accentLime, bg: Palette.accentLimeSoft, border: 'rgba(212, 255, 58, 0.25)', dot: Palette.accentLime },
+    teal: { text: Palette.accentTeal, bg: Palette.accentTealSoft, border: 'rgba(13, 148, 136, 0.28)', dot: Palette.accentTeal },
+    lime: { text: Palette.accentLime, bg: Palette.accentLimeSoft, border: Palette.borderHighlight, dot: Palette.accentLime },
     coral: { text: Palette.accentCoral, bg: Palette.accentCoralSoft, border: Palette.borderCoral, dot: Palette.accentCoral },
-    neutral: { text: Palette.textSecondary, bg: 'rgba(255, 255, 255, 0.05)', border: Palette.borderSubtle, dot: Palette.textSecondary },
-    warning: { text: '#FBBF24', bg: 'rgba(251, 191, 36, 0.12)', border: 'rgba(251, 191, 36, 0.3)', dot: '#FBBF24' },
+    neutral: { text: Palette.textSecondary, bg: Palette.bgSecondary, border: Palette.borderSubtle, dot: Palette.textSecondary },
+    warning: { text: '#B45309', bg: 'rgba(217, 119, 6, 0.12)', border: 'rgba(217, 119, 6, 0.30)', dot: '#D97706' },
+    peach: { text: Palette.accentPeachDark, bg: Palette.accentPeachSoft, border: 'rgba(251, 146, 60, 0.35)', dot: Palette.accentPeach },
   }[variant];
 
   return (
